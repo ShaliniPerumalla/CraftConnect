@@ -131,14 +131,17 @@ export default function Creators() {
               >
                 <div>
                   {/* Cover */}
-                  <div className="relative h-36 overflow-hidden">
+                  <div className="relative h-36 overflow-hidden bg-cream-dark">
                     <img
-                      src={creator.cover}
+                      src={
+                        creator.cover ||
+                        "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1200&q=80"
+                      }
                       alt={creator.name}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       onError={(e) => {
-                        e.currentTarget.src =
-                          "https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&w=800&q=80";
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = "/botanical-wall-art.jpg";
                       }}
                     />
                     <div className="absolute inset-0 bg-black/10" />
@@ -147,11 +150,15 @@ export default function Creators() {
                   {/* Profile */}
                   <div className="px-6 pb-2">
                     <img
-                      src={creator.avatar}
+                      src={
+                        creator.avatar ||
+                        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
+                      }
                       alt={creator.name}
-                      className="w-20 h-20 rounded-full object-cover border-4 border-white -mt-10 relative"
+                      className="w-20 h-20 rounded-full object-cover border-4 border-white -mt-10 relative bg-white"
                       onError={(e) => {
-                        e.currentTarget.src = "https://i.pravatar.cc/150?img=32";
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = "/botanical-wall-art.jpg";
                       }}
                     />
 

@@ -50,6 +50,11 @@ api.interceptors.response.use(
     const isAuthEndpoint =
       originalRequest?.url?.includes("/auth/login/") ||
       originalRequest?.url?.includes("/auth/register/") ||
+      originalRequest?.url?.includes("/auth/verify-otp/") ||
+      originalRequest?.url?.includes("/auth/resend-otp/") ||
+      originalRequest?.url?.includes("/auth/forgot-password/") ||
+      originalRequest?.url?.includes("/auth/reset-password/") ||
+      originalRequest?.url?.includes("/auth/account/reactivate/") ||
       originalRequest?.url?.includes("/token/");
 
     if (

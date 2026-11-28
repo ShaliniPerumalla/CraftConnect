@@ -3,6 +3,8 @@
 URL configuration for config project.
 """
 
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path, include
 from rest_framework_simplejwt.views import (
@@ -34,5 +36,8 @@ urlpatterns = [
     path("api/reviews/", include("reviews.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/complaints/", include("complaints.urls")),
+    path("api/payments/", include("payments.urls")),
     path("api/admin/", include("admin_portal.urls")),
 ]
+
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

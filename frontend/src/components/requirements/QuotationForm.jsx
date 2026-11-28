@@ -78,7 +78,7 @@ export default function QuotationForm({
   const totalPrice =
     (Number(formData.price) || 0) + (Number(formData.deliveryCharge) || 0);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg("");
 
@@ -101,8 +101,8 @@ export default function QuotationForm({
 
     try {
       if (onSubmitQuotation) {
-        onSubmitQuotation({
-          requirementId: requirement?.id || "REQ001",
+        await onSubmitQuotation({
+          requirementId: requirement?.id,
           ...formData,
           price: Number(formData.price),
           deliveryCharge: Number(formData.deliveryCharge) || 0,
@@ -111,8 +111,11 @@ export default function QuotationForm({
         });
       }
     } catch (err) {
-      console.error(err);
-      setErrorMsg("Failed to send quotation. Please try again.");
+      setErrorMsg(
+        err?.response?.data?.error ||
+          err?.response?.data?.detail ||
+          "Failed to send quotation. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }

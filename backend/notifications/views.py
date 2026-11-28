@@ -1,12 +1,13 @@
-from rest_framework import generics, permissions, status
+from rest_framework import generics, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from .models import Notification
 from .serializers import NotificationSerializer
+from accounts.permissions import IsVerifiedUser
 
 class NotificationListView(generics.ListAPIView):
     serializer_class = NotificationSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def get_queryset(self):
         user = self.request.user
@@ -17,14 +18,14 @@ class NotificationListView(generics.ListAPIView):
         return qs
 
 class UnreadNotificationCountView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def get(self, request):
         count = Notification.objects.filter(recipient=request.user, is_read=False).count()
         return Response({"unread_count": count}, status=status.HTTP_200_OK)
 
 class MarkNotificationReadView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def post(self, request, pk):
         try:
@@ -36,7 +37,7 @@ class MarkNotificationReadView(APIView):
             return Response({"error": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
 
 class MarkAllNotificationsReadView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def post(self, request):
         Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
@@ -44,7 +45,18 @@ class MarkAllNotificationsReadView(APIView):
 
 class NotificationDeleteView(generics.DestroyAPIView):
     serializer_class = NotificationSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def get_queryset(self):
         return Notification.objects.filter(recipient=self.request.user)
+
+
+class ClearAllNotificationsView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    def delete(self, request):
+        Notification.objects.filter(recipient=request.user).delete()
+        return Response({"message": "All notifications cleared."}, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        return self.delete(request)

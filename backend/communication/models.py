@@ -21,6 +21,13 @@ class Conversation(models.Model):
         blank=True,
         related_name='conversations'
     )
+    order = models.ForeignKey(
+        'orders.Order',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -45,6 +52,7 @@ class Message(models.Model):
     body = models.TextField()
     attachment_url = models.URLField(max_length=500, blank=True, null=True)
     is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
     timestamp = models.DateTimeField(auto_now_add=True)
 
     class Meta:

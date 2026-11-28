@@ -5,6 +5,7 @@ from rest_framework import status
 from requirements_app.models import Requirement
 from quotations.models import Quotation
 from orders.models import Order, OrderStatusHistory
+from marketplace.models import Category, CreatorProfile, Product
 
 User = get_user_model()
 
@@ -151,3 +152,130 @@ class OrderLifecycleTests(TestCase):
         self.assertEqual(resp2.status_code, status.HTTP_200_OK)
         order2.refresh_from_db()
         self.assertEqual(order2.status, 'cancelled')
+
+    def test_multi_creator_cart_and_checkout_persists_orders_and_decrements_stock(self):
+        creator2 = User.objects.create_user(username='creator2_test', email='c2@test.com', password='pass')
+        cp1 = CreatorProfile.objects.create(user=self.creator, name='Creator One')
+        cp2 = CreatorProfile.objects.create(user=creator2, name='Creator Two')
+        cat = Category.objects.create(name='Woodwork', slug='woodwork')
+
+        prod1 = Product.objects.create(
+            creator=cp1,
+            category=cat,
+            name='Walnut Tray',
+            price=600.00,
+            stock=5,
+        )
+        prod2 = Product.objects.create(
+            creator=cp2,
+            category=cat,
+            name='Oak Bowl',
+            price=500.00,
+            stock=3,
+        )
+
+        self.client.force_authenticate(user=self.customer)
+
+        # Add both products to persistent cart
+        res1 = self.client.post('/api/marketplace/cart/', {'product': prod1.id, 'quantity': 2}, format='json')
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        res2 = self.client.post('/api/marketplace/cart/', {'product': prod2.id, 'quantity': 1}, format='json')
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res2.data['items']), 2)
+        self.assertEqual(res2.data['subtotal'], 1700.0)
+
+        # Checkout from cart with bogus client price (backend must calculate prices!)
+        checkout_res = self.client.post(
+            '/api/orders/',
+            {
+                'from_cart': True,
+                'shipping_name': 'Cust Test',
+                'shipping_address': '123 Craft Lane',
+                'shipping_city': 'Hyderabad',
+                'shipping_state': 'Telangana',
+                'shipping_pincode': '500001',
+                'total_amount': 1.00,
+            },
+            format='json',
+        )
+        self.assertEqual(checkout_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(checkout_res.data['orders']), 2)
+
+        prod1.refresh_from_db()
+        prod2.refresh_from_db()
+        self.assertEqual(prod1.stock, 3)
+        self.assertEqual(prod2.stock, 2)
+
+        # Cart should be empty after checkout
+        cart_after = self.client.get('/api/marketplace/cart/')
+        self.assertEqual(len(cart_after.data['items']), 0)
+
+        # Creator 1 sees only their order, Creator 2 sees only their order
+        self.client.force_authenticate(user=self.creator)
+        c1_orders = self.client.get('/api/orders/')
+        self.assertEqual(len(c1_orders.data), 1)
+        self.assertEqual(float(c1_orders.data[0]['total_amount']), 1200.0)
+
+        self.client.force_authenticate(user=creator2)
+        c2_orders = self.client.get('/api/orders/')
+        self.assertEqual(len(c2_orders.data), 1)
+        self.assertEqual(float(c2_orders.data[0]['total_amount']), 500.0)
+
+    def test_11_stage_production_tracking_permissions_and_notifications(self):
+        from notifications.models import Notification
+
+        other_creator = User.objects.create_user(username='other_c', email='oc@test.com', password='pass')
+        order = Order.objects.create(
+            customer=self.customer,
+            creator=self.creator,
+            total_amount=1800,
+            status='pending',
+            production_stage='order_confirmed',
+        )
+
+        # Customer and unrelated creator cannot post production updates
+        self.client.force_authenticate(user=self.customer)
+        c_post = self.client.post(
+            f"/api/orders/{order.id}/production-updates/",
+            {"stage": "materials_purchased", "description": "Teak acquired"},
+            format="json",
+        )
+        self.assertEqual(c_post.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=other_creator)
+        o_get = self.client.get(f"/api/orders/{order.id}/production-updates/")
+        self.assertEqual(o_get.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Assigned creator updates through materials_purchased & shipped
+        self.client.force_authenticate(user=self.creator)
+        u1 = self.client.post(
+            f"/api/orders/{order.id}/production-updates/",
+            {
+                "stage": "materials_purchased",
+                "description": "Purchased kiln-dried walnut timber.",
+                "estimated_completion_date": "2026-12-10",
+                "progress_images": ["http://127.0.0.1:8000/media/progress1.jpg"],
+            },
+            format="json",
+        )
+        self.assertEqual(u1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(u1.data["order"]["production_stage"], "materials_purchased")
+        self.assertEqual(u1.data["order"]["status"], "production")
+
+        u2 = self.client.post(
+            f"/api/orders/{order.id}/production-updates/",
+            {
+                "stage": "shipped",
+                "description": "Dispatched with protective crate.",
+                "courier_name": "DTDC",
+                "tracking_number": "DTDC987654",
+            },
+            format="json",
+        )
+        self.assertEqual(u2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(u2.data["order"]["courier_name"], "DTDC")
+        self.assertEqual(u2.data["order"]["tracking_number"], "DTDC987654")
+
+        # Only the customer receives production update notifications (not other_creator)
+        self.assertEqual(Notification.objects.filter(recipient=self.customer).count(), 2)
+        self.assertEqual(Notification.objects.filter(recipient=other_creator).count(), 0)

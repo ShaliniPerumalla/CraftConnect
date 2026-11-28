@@ -56,8 +56,8 @@ export default function Navbar() {
   if (isAuthenticated && user?.role === "creator") {
     navItems = [
       {
-        label: "Home",
-        path: "/creator/home",
+        label: "Dashboard",
+        path: "/creator/dashboard",
       },
       {
         label: "My Crafts",
@@ -70,6 +70,14 @@ export default function Navbar() {
       {
         label: "My Bids",
         path: "/creator/my-bids",
+      },
+      {
+        label: "Orders",
+        path: "/creator/orders",
+      },
+      {
+        label: "Chat",
+        path: "/creator/chat",
       },
     ];
   } else {
@@ -95,12 +103,16 @@ export default function Navbar() {
     if (isAuthenticated && user?.role === "customer") {
       navItems.push(
         {
-          label: "Custom Order",
+          label: "Requirements",
           path: "/requirements",
         },
         {
           label: "Orders",
           path: "/orders",
+        },
+        {
+          label: "Chat",
+          path: "/chat",
         }
       );
     }
@@ -130,14 +142,26 @@ export default function Navbar() {
 
   function getDashboardPath() {
     if (user?.role === "creator") {
-      return "/creator/home";
+      return "/creator/dashboard";
     }
 
     if (user?.role === "admin") {
       return "/admin";
     }
 
-    return "/profile";
+    return "/customer/dashboard";
+  }
+
+  function getProfilePath() {
+    if (user?.role === "creator") {
+      return "/creator/profile";
+    }
+
+    if (user?.role === "admin") {
+      return "/admin";
+    }
+
+    return "/customer/profile";
   }
 
   return (
@@ -179,7 +203,7 @@ export default function Navbar() {
           ====================================================== */}
 
           <Link
-            to={user?.role === "creator" ? "/creator/home" : "/"}
+            to={user?.role === "creator" ? "/creator/dashboard" : "/"}
             onClick={closeMobileMenu}
             className="
               font-display
@@ -246,7 +270,9 @@ export default function Navbar() {
               <>
                 <NotificationBell />
 
-                {/* Wishlist */}
+                {/* Wishlist (Customers only) */}
+                {user?.role !== "creator" && (
+                  <>
                 <Link
                   to="/wishlist"
                   className="
@@ -346,6 +372,8 @@ export default function Navbar() {
                     </span>
                   )}
                 </Link>
+                  </>
+                )}
 
                 {/* Profile dropdown */}
                 <div className="relative">
@@ -376,9 +404,19 @@ export default function Navbar() {
                         flex
                         items-center
                         justify-center
+                        overflow-hidden
+                        border border-border
                       "
                     >
-                      <UserRound size={18} />
+                      {user?.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt={user?.name || "Profile"}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <UserRound size={18} />
+                      )}
                     </span>
 
                     <span className="text-sm font-medium text-ink max-w-[100px] truncate">
@@ -443,7 +481,7 @@ export default function Navbar() {
                       </Link>
 
                       <Link
-                        to="/profile"
+                        to={getProfilePath()}
                         onClick={() => setProfileOpen(false)}
                         className="
                           flex
@@ -554,6 +592,8 @@ export default function Navbar() {
               <>
                 <NotificationBell />
 
+                {user?.role !== "creator" && (
+                  <>
                 <Link
                   to="/wishlist"
                   onClick={closeMobileMenu}
@@ -644,6 +684,8 @@ export default function Navbar() {
                     </span>
                   )}
                 </Link>
+                  </>
+                )}
               </>
             )}
 
@@ -715,6 +757,27 @@ export default function Navbar() {
 
               {isAuthenticated ? (
                 <>
+                  {/* Dashboard */}
+                  <Link
+                    to={getDashboardPath()}
+                    onClick={closeMobileMenu}
+                    className="
+                      flex
+                      items-center
+                      gap-3
+                      px-4
+                      py-3
+                      rounded-xl
+                      text-sm
+                      text-ink-soft
+                      hover:bg-white
+                      hover:text-ink
+                    "
+                  >
+                    <LayoutDashboard size={17} />
+                    Dashboard
+                  </Link>
+
                   {/* Notifications */}
                   <Link
                     to="/notifications"
@@ -738,7 +801,7 @@ export default function Navbar() {
 
                   {/* Profile */}
                   <Link
-                    to="/profile"
+                    to={getProfilePath()}
                     onClick={closeMobileMenu}
                     className="
                       flex

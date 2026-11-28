@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import {
   ShoppingBag,
   Sparkles,
@@ -7,31 +8,66 @@ import {
   Check,
   Trash2,
   ArrowUpRight,
+  MessageCircle,
+  MessageSquareWarning,
+  Star,
 } from "lucide-react";
 
 const notificationIcons = {
   order: ShoppingBag,
-  quotation: ShoppingBag,
+  order_created: ShoppingBag,
+  order_status: ShoppingBag,
+  production_update: Sparkles,
+  payment_completed: Check,
+  payment_failed: Bell,
+  order_completed: Check,
+  quotation: Sparkles,
+  quotation_accepted: Check,
+  quotation_rejected: Sparkles,
+  requirement: Sparkles,
   custom: Sparkles,
   design: Palette,
+  design_uploaded: Palette,
+  design_approved: Check,
+  design_rejected: Palette,
   production: Sparkles,
   delivery: ShoppingBag,
   delivered: Check,
   craft: Palette,
   wishlist: Heart,
+  review: Star,
+  complaint_update: MessageSquareWarning,
+  message: MessageCircle,
+  general: Bell,
   system: Bell,
 };
 
 const notificationLabels = {
   order: "Order",
+  order_created: "New Order",
+  order_status: "Order Status",
+  production_update: "Production Update",
+  payment_completed: "Payment Confirmed",
+  payment_failed: "Payment Issue",
+  order_completed: "Completed",
   quotation: "Quotation",
+  quotation_accepted: "Quote Accepted",
+  quotation_rejected: "Quote Rejected",
+  requirement: "Requirement",
   custom: "Custom",
   design: "Design",
+  design_uploaded: "Design Upload",
+  design_approved: "Design Approved",
+  design_rejected: "Revision Requested",
   production: "Production",
   delivery: "Delivery",
   delivered: "Delivered",
   craft: "Craft",
   wishlist: "Wishlist",
+  review: "Review",
+  complaint_update: "Support",
+  message: "Message",
+  general: "Account",
   system: "Update",
 };
 
@@ -131,34 +167,44 @@ export default function NotificationItem({
 
           <div className="flex items-start justify-between gap-4">
 
-            <h3
-              className={`
-                leading-snug
-                text-ink
-                ${compact
-                  ? "text-sm font-semibold"
-                  : "text-base sm:text-lg font-semibold"
-                }
-              `}
-            >
-              {notification.title}
-            </h3>
+            {notification.link ? (
+              <Link
+                to={notification.link}
+                onClick={() => {
+                  if (!notification.read) onRead(notification.id);
+                }}
+                className={`leading-snug text-ink hover:text-amber-dark transition ${
+                  compact ? "text-sm font-semibold" : "text-base sm:text-lg font-semibold"
+                }`}
+              >
+                {notification.title}
+              </Link>
+            ) : (
+              <h3
+                className={`
+                  leading-snug
+                  text-ink
+                  ${compact
+                    ? "text-sm font-semibold"
+                    : "text-base sm:text-lg font-semibold"
+                  }
+                `}
+              >
+                {notification.title}
+              </h3>
+            )}
 
-            {!compact && (
-              <ArrowUpRight
-                size={16}
-                className="
-                  shrink-0
-                  text-ink-muted
-                  opacity-0
-                  translate-y-1
-                  -translate-x-1
-                  group-hover:opacity-100
-                  group-hover:translate-y-0
-                  group-hover:translate-x-0
-                  transition-all duration-300
-                "
-              />
+            {!compact && notification.link && (
+              <Link
+                to={notification.link}
+                onClick={() => {
+                  if (!notification.read) onRead(notification.id);
+                }}
+                title="Open related page"
+                className="shrink-0 text-ink-muted hover:text-amber-dark transition"
+              >
+                <ArrowUpRight size={16} />
+              </Link>
             )}
 
           </div>

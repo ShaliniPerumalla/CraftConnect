@@ -67,3 +67,55 @@ class ReviewTests(TestCase):
         self.client.force_authenticate(user=self.customer)
         resp = self.client.post("/api/reviews/", {"order": pending_order.id, "rating": 5, "comment": "Early review"})
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_product_review_and_creator_cannot_review_self(self):
+        from marketplace.models import Product
+        from orders.models import OrderItem
+
+        product = Product.objects.create(
+            creator=self.creator_profile,
+            name="Hand-Painted Mug",
+            price=650,
+            stock=5,
+            is_active=True,
+        )
+        OrderItem.objects.create(
+            order=self.order,
+            product=product,
+            title=product.name,
+            quantity=1,
+            price=650,
+        )
+
+        # Creator cannot submit a review
+        self.client.force_authenticate(user=self.creator)
+        creator_resp = self.client.post("/api/reviews/", {
+            "product": product.id,
+            "rating": 5,
+            "comment": "My own craft"
+        })
+        self.assertEqual(creator_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Unpurchased user cannot review product
+        self.client.force_authenticate(user=self.other_user)
+        unbought_resp = self.client.post("/api/reviews/", {
+            "product": product.id,
+            "rating": 5,
+            "comment": "Never bought it"
+        })
+        self.assertEqual(unbought_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Customer who ordered and received it can review product
+        self.client.force_authenticate(user=self.customer)
+        cust_resp = self.client.post("/api/reviews/", {
+            "product": product.id,
+            "rating": 5,
+            "comment": "Beautiful craftsmanship!"
+        })
+        self.assertEqual(cust_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(cust_resp.data["product"], product.id)
+
+        # Filter reviews by product
+        list_resp = self.client.get(f"/api/reviews/?product={product.id}")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_resp.data), 1)

@@ -44,6 +44,49 @@ export const cancelOrder = async (id, reason) => {
   return response.data;
 };
 
+export const fetchProductionUpdates = async (orderId) => {
+  const response = await api.get(`/orders/${orderId}/production-updates/`);
+  return response.data;
+};
+
+export const createProductionUpdate = async (orderId, data) => {
+  const response = await api.post(`/orders/${orderId}/production-updates/`, data);
+  return response.data;
+};
+
+// ==============================
+// 1B. PAYMENTS & EARNINGS APIS
+// ==============================
+export const fetchPaymentConfig = async () => {
+  const response = await api.get('/payments/config/');
+  return response.data;
+};
+
+export const createPaymentOrder = async (orderId) => {
+  const response = await api.post('/payments/create-order/', { order_id: orderId });
+  return response.data;
+};
+
+export const verifyPayment = async (verificationPayload) => {
+  const response = await api.post('/payments/verify/', verificationPayload);
+  return response.data;
+};
+
+export const reportPaymentFailure = async (failurePayload) => {
+  const response = await api.post('/payments/fail/', failurePayload);
+  return response.data;
+};
+
+export const fetchCustomerPayments = async () => {
+  const response = await api.get('/payments/my-payments/');
+  return response.data;
+};
+
+export const fetchCreatorEarnings = async () => {
+  const response = await api.get('/payments/creator-earnings/');
+  return response.data;
+};
+
 // ==============================
 // 2. REVIEWS APIS
 // ==============================
@@ -95,6 +138,11 @@ export const deleteNotification = async (id) => {
   return response.data;
 };
 
+export const clearAllNotifications = async () => {
+  const response = await api.delete('/notifications/clear-all/');
+  return response.data;
+};
+
 // ==============================
 // 4. COMPLAINTS APIS
 // ==============================
@@ -128,6 +176,11 @@ export const resolveComplaint = async (id, { resolution_notes, status = 'Resolve
 
 export const fetchComplaintStatistics = async () => {
   const response = await api.get('/complaints/statistics/');
+  return response.data;
+};
+
+export const deleteComplaint = async (id) => {
+  const response = await api.delete(`/complaints/${id}/`);
   return response.data;
 };
 
@@ -186,5 +239,20 @@ export const fetchAdminReviews = async () => {
 
 export const deleteAdminReview = async (id) => {
   const response = await api.delete(`/admin/reviews/${id}/`);
+  return response.data;
+};
+
+export const fetchAdminProducts = async () => {
+  const response = await api.get('/admin/products/');
+  return response.data;
+};
+
+export const updateAdminProduct = async (id, data) => {
+  const response = await api.patch(`/admin/products/${id}/`, data);
+  return response.data;
+};
+
+export const deleteAdminProduct = async (id) => {
+  const response = await api.delete(`/admin/products/${id}/`);
   return response.data;
 };

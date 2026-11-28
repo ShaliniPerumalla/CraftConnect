@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Category, CreatorProfile, Product, ProductImage
+from .models import CartItem, Category, CreatorProfile, Product, ProductImage, WishlistItem
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -39,6 +39,7 @@ class ProductImageSerializer(serializers.ModelSerializer):
 class ProductSerializer(serializers.ModelSerializer):
     creator = serializers.ReadOnlyField(source="creator.name")
     creatorId = serializers.ReadOnlyField(source="creator.id")
+    creator_user_id = serializers.ReadOnlyField(source="creator.user_id")
     creator_location = serializers.ReadOnlyField(source="creator.location")
     category = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     category_id = serializers.IntegerField(required=False, allow_null=True)
@@ -46,6 +47,11 @@ class ProductSerializer(serializers.ModelSerializer):
     category_name = serializers.ReadOnlyField(source="category.name")
     reviews = serializers.IntegerField(source="reviews_count", read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
+    image_urls = serializers.ListField(
+        child=serializers.CharField(max_length=500),
+        write_only=True,
+        required=False,
+    )
 
     class Meta:
         model = Product
@@ -58,6 +64,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "materials",
             "tag",
             "image",
+            "image_urls",
             "cloudinary_public_id",
             "rating",
             "reviews",
@@ -67,6 +74,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "category_name",
             "creator",
             "creatorId",
+            "creator_user_id",
             "creator_location",
             "images",
             "is_active",
@@ -77,6 +85,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "creator",
             "creatorId",
+            "creator_user_id",
             "creator_location",
             "rating",
             "reviews",
@@ -102,6 +111,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        request = self.context.get("request")
         # Ensure category representation matches string slug for frontend convenience
         if instance.category:
             data["category"] = instance.category.slug
@@ -109,6 +119,12 @@ class ProductSerializer(serializers.ModelSerializer):
         else:
             data["category"] = ""
             data["category_id"] = None
+        if request:
+            if isinstance(data.get("image"), str) and data["image"].startswith("/"):
+                data["image"] = request.build_absolute_uri(data["image"])
+            for img in data.get("images") or []:
+                if isinstance(img.get("image_url"), str) and img["image_url"].startswith("/"):
+                    img["image_url"] = request.build_absolute_uri(img["image_url"])
         return data
 
     def validate_name(self, value):
@@ -126,10 +142,46 @@ class ProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Stock cannot be negative.")
         return value
 
+    def _sync_product_images(self, product, image_urls):
+        clean_urls = [u.strip() for u in (image_urls or []) if isinstance(u, str) and u.strip()]
+        if clean_urls:
+            if not product.image:
+                product.image = clean_urls[0]
+                product.save(update_fields=["image"])
+            product.images.all().delete()
+            for idx, url in enumerate(clean_urls):
+                ProductImage.objects.create(
+                    product=product,
+                    image_url=url,
+                    is_primary=(idx == 0),
+                    order=idx,
+                )
+
+    def create(self, validated_data):
+        image_urls = validated_data.pop("image_urls", None)
+        if image_urls and not validated_data.get("image"):
+            validated_data["image"] = image_urls[0]
+        product = super().create(validated_data)
+        if image_urls is not None:
+            self._sync_product_images(product, image_urls)
+        elif product.image:
+            ProductImage.objects.create(product=product, image_url=product.image, is_primary=True, order=0)
+        return product
+
+    def update(self, instance, validated_data):
+        image_urls = validated_data.pop("image_urls", None)
+        if image_urls and not validated_data.get("image"):
+            validated_data["image"] = image_urls[0]
+        product = super().update(instance, validated_data)
+        if image_urls is not None:
+            self._sync_product_images(product, image_urls)
+        return product
+
 
 class CreatorProfileSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source="user.username")
     email = serializers.ReadOnlyField(source="user.email")
+    user_id = serializers.ReadOnlyField(source="user.id")
     products = serializers.IntegerField(source="products_count", read_only=True)
     categories = CategorySerializer(many=True, read_only=True)
     category_ids = serializers.PrimaryKeyRelatedField(
@@ -146,6 +198,7 @@ class CreatorProfileSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "user",
+            "user_id",
             "username",
             "email",
             "name",
@@ -181,3 +234,35 @@ class CreatorProfileSerializer(serializers.ModelSerializer):
         if not value or not value.strip():
             raise serializers.ValidationError("Creator name cannot be empty.")
         return value.strip()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request:
+            for field in ("avatar", "cover"):
+                val = data.get(field)
+                if isinstance(val, str) and val.startswith("/"):
+                    data[field] = request.build_absolute_uri(val)
+        return data
+
+
+class CartItemSerializer(serializers.ModelSerializer):
+    product_details = ProductSerializer(source="product", read_only=True)
+    line_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CartItem
+        fields = ["id", "product", "quantity", "line_total", "product_details", "updated_at"]
+        read_only_fields = ["id", "line_total", "product_details", "updated_at"]
+
+    def get_line_total(self, obj):
+        return float(obj.product.price * obj.quantity)
+
+
+class WishlistItemSerializer(serializers.ModelSerializer):
+    product_details = ProductSerializer(source="product", read_only=True)
+
+    class Meta:
+        model = WishlistItem
+        fields = ["id", "product", "product_details", "created_at"]
+        read_only_fields = ["id", "product_details", "created_at"]

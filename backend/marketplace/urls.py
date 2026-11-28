@@ -3,10 +3,14 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    CartItemDetailView,
+    CartView,
     CategoryViewSet,
     CreatorProfileViewSet,
+    ImageDeleteView,
     ImageUploadView,
     ProductViewSet,
+    WishlistView,
 )
 
 router = DefaultRouter()
@@ -18,8 +22,15 @@ urlpatterns = [
     # Categories, creators, and products
     path("", include(router.urls)),
 
-    # Image upload endpoint
+    # Image upload & delete endpoints
     path("upload-image/", ImageUploadView.as_view(), name="upload-image"),
+    path("delete-image/", ImageDeleteView.as_view(), name="delete-image"),
+
+    # Persistent cart & wishlist
+    path("cart/", CartView.as_view(), name="cart-list"),
+    path("cart/<int:product_id>/", CartItemDetailView.as_view(), name="cart-item-detail"),
+    path("wishlist/", WishlistView.as_view(), name="wishlist-list"),
+    path("wishlist/<int:product_id>/", WishlistView.as_view(), name="wishlist-item-detail"),
 
     # Creator self-service endpoints
     path(

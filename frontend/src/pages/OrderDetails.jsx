@@ -25,6 +25,8 @@ import { useOrders } from "../context/OrdersContext";
 import { useReviews } from "../context/ReviewContext";
 import { useComplaints } from "../context/ComplaintContext";
 import { fetchOrderDetails, fetchOrderReview } from "../services/member4Service";
+import ProductionTrackingPanel from "../components/orders/ProductionTrackingPanel";
+import RazorpayCheckoutButton from "../components/payments/RazorpayCheckoutButton";
 
 const trackingStages = [
   { key: "placed", title: "Order Placed", desc: "Quotation accepted & order initialized" },
@@ -317,8 +319,29 @@ export default function OrderDetails() {
 
                       <div className="flex items-center justify-between pt-2">
                         <span className="text-sm font-medium text-ink-soft">Total Paid</span>
-                        <span className="font-display text-2xl text-forest">₹{order.total || order.price}</span>
+                        <span className="font-display text-2xl text-forest">₹{Number(order.total || order.price || 0).toLocaleString("en-IN")}</span>
                       </div>
+
+                      {Array.isArray(order.items) && order.items.length > 1 && (
+                        <div className="mt-4 pt-4 border-t border-border space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
+                            Items in this order ({order.items.length})
+                          </p>
+                          {order.items.map((item, idx) => (
+                            <div
+                              key={item.id || idx}
+                              className="flex items-center justify-between text-xs py-1.5 border-b border-border/50 last:border-0"
+                            >
+                              <span className="font-medium text-ink">
+                                {item.title || "Craft"} × {item.quantity || 1}
+                              </span>
+                              <span className="text-ink-soft">
+                                ₹{Number((item.price || 0) * (item.quantity || 1)).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -397,6 +420,41 @@ export default function OrderDetails() {
                     )}
                   </div>
                 )}
+
+                {/* ONLINE PAYMENT BANNER IF PENDING */}
+                {String(order.paymentStatus || order.payment_status || "").toLowerCase() === "pending" &&
+                  !isCancelled && (
+                    <div className="bg-amber/10 border border-amber/30 rounded-3xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs uppercase tracking-wider font-semibold text-amber-dark">
+                          Payment Pending
+                        </p>
+                        <h3 className="font-display text-xl text-ink mt-1">
+                          Complete payment of ₹{Number(order.total || order.total_amount || 0).toLocaleString("en-IN")}
+                        </h3>
+                        <p className="text-xs text-ink-soft mt-1">
+                          Pay securely via UPI, Debit/Credit Card, or Net Banking (Razorpay).
+                        </p>
+                      </div>
+                      <RazorpayCheckoutButton
+                        orderId={order.backendId || order.id}
+                        orderNumber={order.orderNumber || order.id}
+                        amount={order.total || order.total_amount}
+                        onSuccess={() => {
+                          setOrder((prev) => ({ ...prev, paymentStatus: "Paid", payment_status: "Paid" }));
+                          refreshOrders();
+                        }}
+                        onError={(msg) => alert(msg)}
+                      />
+                    </div>
+                  )}
+
+                {/* 11-STAGE PRODUCTION TRACKING PANEL */}
+                <ProductionTrackingPanel
+                  orderId={order.backendId || order.id}
+                  initialOrder={order}
+                  mode="customer"
+                />
 
                 {/* TRACKING COURIER INFO */}
                 {order.tracking_number && (

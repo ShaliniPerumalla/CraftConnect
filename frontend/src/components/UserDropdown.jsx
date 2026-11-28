@@ -31,7 +31,13 @@ export default function UserDropdown() {
         <div className="absolute right-0 mt-2 w-48 rounded-xl border bg-white shadow-lg p-2 z-50">
 
           <Link
-            to="/profile"
+            to={
+              user.role === "creator"
+                ? "/creator/profile"
+                : user.role === "admin"
+                ? "/admin"
+                : "/customer/profile"
+            }
             className="block px-3 py-2 rounded-lg hover:bg-cream"
           >
             Profile
@@ -39,6 +45,12 @@ export default function UserDropdown() {
 
           {user.role === "customer" && (
             <>
+              <Link
+                to="/customer/dashboard"
+                className="block px-3 py-2 rounded-lg hover:bg-cream"
+              >
+                Dashboard
+              </Link>
               <Link
                 to="/orders"
                 className="block px-3 py-2 rounded-lg hover:bg-cream"
@@ -57,7 +69,7 @@ export default function UserDropdown() {
           {user.role === "creator" && (
             <>
               <Link
-                to="/creator-dashboard"
+                to="/creator/dashboard"
                 className="block px-3 py-2 rounded-lg hover:bg-cream"
               >
                 Dashboard

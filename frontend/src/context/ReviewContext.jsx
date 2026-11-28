@@ -12,26 +12,12 @@ import {
 import useAuth from "../hooks/useAuth";
 
 const ReviewContext = createContext(null);
-const STORAGE_KEY = "craftconnect_reviews";
 
 export function ReviewProvider({ children }) {
-  const { user } = useAuth() || {};
+  const { user, isAuthenticated } = useAuth() || {};
 
-  const [reviews, setReviews] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object") {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn("Could not load cached reviews:", e);
-    }
-    return {};
-  });
-
+  const [reviews, setReviews] = useState({});
+  const [allReviews, setAllReviews] = useState([]);
   const [loading, setLoading] = useState(false);
 
   // Load reviews from real API
@@ -40,14 +26,14 @@ export function ReviewProvider({ children }) {
     try {
       const data = await apiFetchReviews();
       if (Array.isArray(data)) {
-        const grouped = {};
-        data.forEach((r) => {
-          const cId = String(r.creator?.id || r.creator || "creator-1");
-          if (!grouped[cId]) grouped[cId] = [];
-          grouped[cId].push({
+        const normalized = data.map((r) => {
+          const cId = String(r.creator?.id || r.creator || "");
+          return {
             id: String(r.id),
             creatorId: cId,
             creatorName: r.creator?.name || r.creator?.username || `Creator #${cId}`,
+            productId: r.product ? String(r.product) : null,
+            productTitle: r.product_title || "",
             customerId: r.customer?.id || r.customer,
             customerUsername: r.customer?.username,
             customerName: r.customer?.name || r.customer?.username || "Verified Customer",
@@ -56,12 +42,20 @@ export function ReviewProvider({ children }) {
             orderNumber: r.order_number,
             orderId: r.order,
             createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
-          });
+          };
         });
-        setReviews((prev) => ({ ...prev, ...grouped }));
+        setAllReviews(normalized);
+
+        const grouped = {};
+        normalized.forEach((item) => {
+          if (!item.creatorId) return;
+          if (!grouped[item.creatorId]) grouped[item.creatorId] = [];
+          grouped[item.creatorId].push(item);
+        });
+        setReviews(grouped);
       }
     } catch (err) {
-      console.warn("apiFetchReviews failed, using cached reviews:", err);
+      console.warn("apiFetchReviews failed:", err);
     } finally {
       setLoading(false);
     }
@@ -69,19 +63,21 @@ export function ReviewProvider({ children }) {
 
   useEffect(() => {
     loadReviews();
-  }, [loadReviews]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(reviews));
-    } catch (e) {
-      console.error("Could not cache reviews:", e);
-    }
-  }, [reviews]);
+  }, [loadReviews, isAuthenticated]);
 
   function getCreatorReviews(creatorId) {
     if (!creatorId) return [];
     return reviews[creatorId] || reviews[String(creatorId)] || [];
+  }
+
+  function getProductReviews(productId, creatorUserId = null) {
+    if (!productId) return [];
+    const exact = allReviews.filter((r) => r.productId && String(r.productId) === String(productId));
+    if (exact.length > 0) return exact;
+    if (creatorUserId) {
+      return allReviews.filter((r) => String(r.creatorId) === String(creatorUserId) && !r.productId);
+    }
+    return [];
   }
 
   function getCustomerReviews(filterUser = user) {
@@ -105,6 +101,7 @@ export function ReviewProvider({ children }) {
 
   async function addReview({
     creatorId,
+    productId,
     orderId,
     customerName = "You",
     rating,
@@ -113,48 +110,39 @@ export function ReviewProvider({ children }) {
     const trimmedReview = (review || "").trim();
     if (!rating || !trimmedReview) return false;
 
-    let apiRes = null;
-    const token = localStorage.getItem("access_token");
-
-    if (token) {
-      try {
-        if (orderId) {
-          apiRes = await apiCreateReview({
-            order: orderId,
-            rating: Number(rating),
-            comment: trimmedReview,
-          });
-        } else if (creatorId) {
-          apiRes = await apiCreateReview({
-            creator_id: creatorId,
-            rating: Number(rating),
-            comment: trimmedReview,
-          });
-        }
-      } catch (err) {
-        console.error("apiCreateReview error:", err?.response?.data || err.message);
-        throw err;
-      }
-    }
-
-    const cId = String(creatorId || (apiRes && apiRes.creator) || "creator-1");
-    const newReview = {
-      id: apiRes?.id ? String(apiRes.id) : `review-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      creatorId: cId,
-      creatorName: apiRes?.creator_name || `Creator #${cId}`,
-      orderId,
-      customerId: user?.id,
-      customerUsername: user?.username,
-      customerName: user?.name || user?.username || customerName,
+    const payload = {
       rating: Number(rating),
-      review: trimmedReview,
+      comment: trimmedReview,
+    };
+    if (orderId) payload.order = orderId;
+    if (productId) payload.product = productId;
+    if (!orderId && !productId && creatorId) payload.creator_id = creatorId;
+
+    const apiRes = await apiCreateReview(payload);
+    const cId = String(creatorId || apiRes?.creator?.id || apiRes?.creator || "");
+    const newReview = {
+      id: String(apiRes.id),
+      creatorId: cId,
+      creatorName: apiRes?.creator?.name || apiRes?.creator?.username || `Creator #${cId}`,
+      productId: apiRes?.product ? String(apiRes.product) : productId ? String(productId) : null,
+      productTitle: apiRes?.product_title || "",
+      orderId: apiRes?.order || orderId,
+      orderNumber: apiRes?.order_number,
+      customerId: user?.id || apiRes?.customer?.id,
+      customerUsername: user?.username || apiRes?.customer?.username,
+      customerName: user?.name || user?.username || customerName,
+      rating: Number(apiRes?.rating || rating),
+      review: apiRes?.comment || trimmedReview,
       createdAt: Date.now(),
     };
 
-    setReviews((current) => ({
-      ...current,
-      [cId]: [newReview, ...(current[cId] || [])],
-    }));
+    setAllReviews((prev) => [newReview, ...prev]);
+    if (cId) {
+      setReviews((current) => ({
+        ...current,
+        [cId]: [newReview, ...(current[cId] || [])],
+      }));
+    }
 
     return true;
   }
@@ -195,10 +183,12 @@ export function ReviewProvider({ children }) {
 
   const value = {
     reviews,
+    allReviews,
     loading,
     refreshReviews: loadReviews,
 
     getCreatorReviews,
+    getProductReviews,
     getCustomerReviews,
     addReview,
     deleteReview,

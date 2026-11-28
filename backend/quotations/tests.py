@@ -4,6 +4,7 @@ from rest_framework import status
 from django.utils import timezone
 from datetime import timedelta
 from requirements_app.models import Requirement
+from marketplace.models import CreatorProfile
 
 User = get_user_model()
 
@@ -11,6 +12,7 @@ class QuotationAPITests(APITestCase):
     def setUp(self):
         self.customer = User.objects.create_user(username='buyer_q', password='password123')
         self.creator = User.objects.create_user(username='artisan_q', password='password123')
+        CreatorProfile.objects.create(user=self.creator, name='Artisan Q')
 
         self.req = Requirement.objects.create(
             customer=self.customer,
@@ -64,3 +66,48 @@ class QuotationAPITests(APITestCase):
         # Check requirement status is accepted
         self.req.refresh_from_db()
         self.assertEqual(self.req.status, 'accepted')
+
+    def test_private_bids_and_notifications_isolated_to_winner_and_customer(self):
+        from notifications.models import Notification
+
+        creator2 = User.objects.create_user(username='artisan_q2', password='password123')
+        CreatorProfile.objects.create(user=creator2, name='Artisan Q2')
+        delivery_date = (timezone.now() + timedelta(days=9)).date().isoformat()
+
+        # Creator 1 submits bid
+        Notification.objects.all().delete()
+        q1 = self.client.post('/api/quotations/', {
+            'requirement': self.req.id,
+            'price': '3900.00',
+            'estimated_delivery_date': delivery_date,
+            'estimated_production_time': '4 days',
+            'materials_required': 'Recycled Brass',
+            'additional_notes': 'Includes polishing cloth',
+            'description': 'Hammered copper pot.'
+        }, format='json').data
+
+        # Notify ONLY customer, NOT creator2
+        self.assertEqual(Notification.objects.filter(recipient=self.customer, notification_type='quotation').count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=creator2).count(), 0)
+
+        # Creator 2 submits competing bid & cannot see Creator 1's bid
+        c2_token = self.client.post('/api/token/', {'username': 'artisan_q2', 'password': 'password123'}).data['access']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {c2_token}')
+        q2 = self.client.post('/api/quotations/', {
+            'requirement': self.req.id,
+            'price': '4100.00',
+            'estimated_delivery_date': delivery_date,
+            'description': 'Matte antique pot.'
+        }, format='json').data
+        c2_list = self.client.get(f'/api/quotations/?requirement={self.req.id}').data
+        self.assertEqual(len(c2_list), 1)
+        self.assertEqual(c2_list[0]['id'], q2['id'])
+
+        # Customer accepts q1 -> notifies ONLY creator 1 (NOT creator 2)
+        Notification.objects.all().delete()
+        cust_token = self.client.post('/api/token/', {'username': 'buyer_q', 'password': 'password123'}).data['access']
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {cust_token}')
+        acc = self.client.post(f'/api/quotations/{q1["id"]}/accept/')
+        self.assertEqual(acc.status_code, status.HTTP_200_OK)
+        self.assertEqual(Notification.objects.filter(recipient=self.creator, notification_type='quotation_accepted').count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=creator2).count(), 0)

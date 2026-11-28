@@ -11,11 +11,11 @@ import {
   createComplaint as apiCreateComplaint,
   updateComplaint as apiUpdateComplaint,
   resolveComplaint as apiResolveComplaint,
-  fetchComplaintStatistics as apiFetchComplaintStatistics,
+  deleteComplaint as apiDeleteComplaint,
 } from "../services/member4Service";
+import useAuth from "../hooks/useAuth";
 
 const ComplaintContext = createContext(null);
-const STORAGE_KEY = "craftconnect_complaints";
 
 function formatTime(timestamp) {
   if (!timestamp) return "Just now";
@@ -59,51 +59,32 @@ function normalizeComplaint(item) {
 }
 
 export function ComplaintProvider({ children }) {
-  const [complaints, setComplaints] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(normalizeComplaint);
-        }
-      }
-    } catch (e) {
-      console.warn("Could not load cached complaints:", e);
-    }
-    return [];
-  });
-
+  const { isAuthenticated } = useAuth() || {};
+  const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(false);
 
   // Load from real API
   const loadComplaints = useCallback(async () => {
+    if (!isAuthenticated) {
+      setComplaints([]);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiFetchComplaints();
       if (Array.isArray(data)) {
-        const normalized = data.map(normalizeComplaint);
-        setComplaints(normalized);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        setComplaints(data.map(normalizeComplaint));
       }
     } catch (err) {
-      console.warn("apiFetchComplaints failed, retaining cached data:", err);
+      console.warn("apiFetchComplaints failed:", err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     loadComplaints();
   }, [loadComplaints]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(complaints));
-    } catch (e) {
-      console.error("Could not cache complaints:", e);
-    }
-  }, [complaints]);
 
   // Statistics
   const statistics = useMemo(() => {
@@ -126,39 +107,21 @@ export function ComplaintProvider({ children }) {
     category = "Other",
     priority = "Medium",
   }) {
-    try {
-      const created = await apiCreateComplaint({
-        order_id: orderId || null,
-        subject,
-        description,
-        category,
-        priority,
-      });
-      const normalized = normalizeComplaint({
-        ...created,
-        craftName,
-        creator,
-        orderTotal,
-      });
-      setComplaints((current) => [normalized, ...current]);
-      return normalized;
-    } catch (err) {
-      console.warn("apiCreateComplaint failed, saving locally:", err);
-      const local = normalizeComplaint({
-        id: `CMP-${Date.now().toString().slice(-6)}`,
-        orderId,
-        craftName,
-        creator,
-        orderTotal,
-        subject,
-        description,
-        category,
-        priority,
-        status: "Pending",
-      });
-      setComplaints((current) => [local, ...current]);
-      return local;
-    }
+    const created = await apiCreateComplaint({
+      order_id: orderId || null,
+      subject,
+      description,
+      category,
+      priority,
+    });
+    const normalized = normalizeComplaint({
+      ...created,
+      craftName: craftName || created.craftName,
+      creator: creator || created.creator,
+      orderTotal: orderTotal ?? created.orderTotal,
+    });
+    setComplaints((current) => [normalized, ...current]);
+    return normalized;
   }
 
   // Update complaint status (Admin)
@@ -166,22 +129,12 @@ export function ComplaintProvider({ children }) {
     const target = complaints.find((c) => c.id === String(complaintId) || c.ticketId === String(complaintId));
     const backendId = target?.backendId || target?.ticketId || complaintId;
 
-    try {
-      const updated = await apiUpdateComplaint(backendId, { status });
-      const normalized = normalizeComplaint(updated);
-      setComplaints((current) =>
-        current.map((c) => (c.id === String(complaintId) ? normalized : c))
-      );
-    } catch (err) {
-      console.warn("apiUpdateComplaint failed, updating locally:", err);
-      setComplaints((current) =>
-        current.map((complaint) =>
-          complaint.id === complaintId
-            ? { ...complaint, status, updatedAt: Date.now() }
-            : complaint
-        )
-      );
-    }
+    const updated = await apiUpdateComplaint(backendId, { status });
+    const normalized = normalizeComplaint(updated);
+    setComplaints((current) =>
+      current.map((c) => (c.id === String(complaintId) ? normalized : c))
+    );
+    return normalized;
   }
 
   // Resolve complaint (Admin)
@@ -189,26 +142,18 @@ export function ComplaintProvider({ children }) {
     const target = complaints.find((c) => c.id === String(complaintId) || c.ticketId === String(complaintId));
     const backendId = target?.backendId || target?.ticketId || complaintId;
 
-    try {
-      const updated = await apiResolveComplaint(backendId, { resolution_notes, status });
-      const normalized = normalizeComplaint(updated);
-      setComplaints((current) =>
-        current.map((c) => (c.id === String(complaintId) ? normalized : c))
-      );
-      return normalized;
-    } catch (err) {
-      console.warn("apiResolveComplaint failed, updating locally:", err);
-      setComplaints((current) =>
-        current.map((c) =>
-          c.id === String(complaintId)
-            ? { ...c, status, resolutionNotes: resolution_notes, updatedAt: Date.now() }
-            : c
-        )
-      );
-    }
+    const updated = await apiResolveComplaint(backendId, { resolution_notes, status });
+    const normalized = normalizeComplaint(updated);
+    setComplaints((current) =>
+      current.map((c) => (c.id === String(complaintId) ? normalized : c))
+    );
+    return normalized;
   }
 
-  function deleteComplaint(complaintId) {
+  async function deleteComplaint(complaintId) {
+    const target = complaints.find((c) => c.id === String(complaintId) || c.ticketId === String(complaintId));
+    const backendId = target?.ticketId || target?.backendId || complaintId;
+    await apiDeleteComplaint(backendId);
     setComplaints((current) =>
       current.filter((c) => c.id !== String(complaintId))
     );

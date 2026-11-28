@@ -22,7 +22,9 @@ export default function QuotationComparison({
   requirement,
   quotations = [],
   onSelectQuotation,
+  onDeclineQuotation,
   onViewQuotation,
+  onChatCreator,
   onClose,
 }) {
   const [selectedQuoteForConfirm, setSelectedQuoteForConfirm] = useState(null);
@@ -214,22 +216,44 @@ export default function QuotationComparison({
                         <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-forest text-white text-xs font-semibold">
                           <Check size={12} /> Commissioned
                         </span>
+                      ) : q.status === "Declined" ? (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-semibold">
+                          Declined
+                        </span>
                       ) : (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onViewQuotation && onViewQuotation(q)}
-                            className="px-3 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
+                            className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
                           >
-                            [View]
+                            View
                           </button>
+                          {onChatCreator && (
+                            <button
+                              type="button"
+                              onClick={() => onChatCreator(q)}
+                              className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
+                            >
+                              Chat
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleSelectClick(q)}
-                            className="px-3 py-1.5 rounded-lg bg-ink text-cream hover:bg-forest text-xs font-semibold shadow-2xs"
+                            className="px-2.5 py-1.5 rounded-lg bg-ink text-cream hover:bg-forest text-xs font-semibold shadow-2xs"
                           >
-                            [Select]
+                            Accept
                           </button>
+                          {onDeclineQuotation && (
+                            <button
+                              type="button"
+                              onClick={() => onDeclineQuotation(q.id)}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium"
+                            >
+                              Reject
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
