@@ -6,6 +6,7 @@ class ReviewSerializer(serializers.ModelSerializer):
     customer = OrderUserSerializer(read_only=True)
     creator = OrderUserSerializer(read_only=True)
     order_number = serializers.ReadOnlyField(source='order.order_number')
+    product_title = serializers.ReadOnlyField(source='product.name')
 
     class Meta:
         model = Review
@@ -13,6 +14,8 @@ class ReviewSerializer(serializers.ModelSerializer):
             'id',
             'order',
             'order_number',
+            'product',
+            'product_title',
             'customer',
             'creator',
             'rating',
@@ -20,4 +23,4 @@ class ReviewSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['id', 'customer', 'creator', 'created_at', 'updated_at', 'order_number']
+        read_only_fields = ['id', 'customer', 'creator', 'created_at', 'updated_at', 'order_number', 'product_title']

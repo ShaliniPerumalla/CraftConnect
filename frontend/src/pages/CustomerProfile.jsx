@@ -1,7 +1,7 @@
 // src/pages/CustomerProfile.jsx
 
 import { useMemo, useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   User,
   Mail,
@@ -20,6 +20,16 @@ import {
   Star,
   CheckCircle,
   AlertCircle,
+  Camera,
+  Trash2,
+  Loader2,
+  CreditCard,
+  MessageSquare,
+  Bell,
+  Settings,
+  Menu,
+  CheckCheck,
+  Truck,
 } from "lucide-react";
 
 import Navbar from "../components/Navbar";
@@ -31,9 +41,21 @@ import { useOrders } from "../context/OrdersContext";
 import { useRequirements } from "../context/RequirementsContext";
 import { useReviews } from "../context/ReviewContext";
 import { useCrafts } from "../context/CraftsContext";
+import { useChat } from "../context/ChatContext";
+import { useNotifications } from "../context/NotificationContext";
 import useAuth from "../hooks/useAuth";
 import { getCurrentUser, updateCurrentUser } from "../services/authService";
+import {
+  deleteMarketplaceImage,
+  uploadMarketplaceImage,
+} from "../services/marketplaceService";
 import ReviewForm from "../components/Reviews/ReviewForm";
+import ProductionTrackingPanel from "../components/orders/ProductionTrackingPanel";
+import PaymentsPanel from "../components/payments/PaymentsPanel";
+import RazorpayCheckoutButton from "../components/payments/RazorpayCheckoutButton";
+import ChatWorkspace from "../components/chat/ChatWorkspace";
+import NotificationItem from "../components/notifications/NotificationItem";
+import AccountSettingsPanel from "../components/account/AccountSettingsPanel";
 
 const PROFILE_STORAGE_KEY = "craftconnect_customer_profile";
 
@@ -52,21 +74,36 @@ export default function CustomerProfile() {
   // CONTEXTS & AUTH
   // ======================================================
 
-  const { user, refreshUser, logout } = useAuth() || {};
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const { user, refreshUser, logout, clearAuthStorage } = useAuth() || {};
 
   const { wishlist = [], wishlistCount = 0 } = useWishlist();
 
-  const { cartItems = [] } = useCart();
+  const { cartItems = [], subtotal: cartSubtotal = 0 } = useCart();
 
   const ordersContext = useOrders();
 
   const orders = ordersContext?.orders || [];
+  const refreshOrders = ordersContext?.refreshOrders;
 
   const { requirements = [] } = useRequirements();
 
   const { reviews = {}, getCustomerReviews } = useReviews() || {};
 
   const { creators = [] } = useCrafts() || {};
+
+  const { totalUnreadCount: chatUnreadCount = 0 } = useChat() || {};
+
+  const {
+    notifications = [],
+    unreadCount: unreadNotifCount = 0,
+    markAsRead,
+    markAllAsRead,
+    deleteNotification,
+    clearNotifications,
+  } = useNotifications() || {};
 
   // ======================================================
   // PROFILE STATE
@@ -95,12 +132,17 @@ export default function CustomerProfile() {
 
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState(profile);
-  const [activeSection, setActiveSection] = useState("overview");
+  const [activeSection, setActiveSection] = useState(() => searchParams.get("tab") || "overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [expandedTrackOrderId, setExpandedTrackOrderId] = useState(null);
 
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarProgress, setAvatarProgress] = useState(0);
+  const [avatarPreview, setAvatarPreview] = useState("");
 
   // Sync with remote backend user & customer profile on mount
   useEffect(() => {
@@ -200,6 +242,70 @@ export default function CustomerProfile() {
   // SAVE PROFILE (PERSISTS TO DJANGO BACKEND & LOCALSTORAGE)
   // ======================================================
 
+  async function handleAvatarUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const previewUrl = URL.createObjectURL(file);
+    setAvatarPreview(previewUrl);
+    setAvatarUploading(true);
+    setAvatarProgress(0);
+    setSaveError(null);
+
+    try {
+      const uploaded = await uploadMarketplaceImage(file, {
+        folder: "profiles",
+        onProgress: (pct) => setAvatarProgress(pct),
+      });
+      if (uploaded?.url) {
+        const previousUrl = profile.avatar;
+        await updateCurrentUser({ avatar: uploaded.url });
+        const nextProfile = { ...profile, avatar: uploaded.url };
+        setProfile(nextProfile);
+        setEditData((prev) => ({ ...prev, avatar: uploaded.url }));
+        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+        if (refreshUser) await refreshUser();
+        if (previousUrl && previousUrl !== uploaded.url) {
+          deleteMarketplaceImage({ url: previousUrl }).catch(() => {});
+        }
+        setSaveSuccess(true);
+        setTimeout(() => setSaveSuccess(false), 3000);
+      }
+    } catch (err) {
+      setSaveError(
+        err?.response?.data?.error || err?.message || "Could not upload profile photo."
+      );
+    } finally {
+      URL.revokeObjectURL(previewUrl);
+      setAvatarPreview("");
+      setAvatarUploading(false);
+      setAvatarProgress(0);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (!profile.avatar) return;
+    setAvatarUploading(true);
+    setSaveError(null);
+    const oldAvatar = profile.avatar;
+    try {
+      await updateCurrentUser({ avatar: "" });
+      await deleteMarketplaceImage({ url: oldAvatar }).catch(() => {});
+      const nextProfile = { ...profile, avatar: "" };
+      setProfile(nextProfile);
+      setEditData((prev) => ({ ...prev, avatar: "" }));
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+      if (refreshUser) await refreshUser();
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (err) {
+      setSaveError(err?.response?.data?.error || "Failed to remove profile picture.");
+    } finally {
+      setAvatarUploading(false);
+    }
+  }
+
   async function saveProfile(event) {
     event.preventDefault();
     setSaving(true);
@@ -212,23 +318,20 @@ export default function CustomerProfile() {
     };
 
     try {
-      // 1. Update in backend database via API
       await updateCurrentUser({
         name: updatedProfile.name,
-        email: updatedProfile.email,
         phone: updatedProfile.phone,
         city: updatedProfile.city,
         state: updatedProfile.state,
         pincode: updatedProfile.pincode,
         address: updatedProfile.address,
+        avatar: updatedProfile.avatar ?? "",
       });
 
-      // 2. Refresh AuthContext state if available
       if (refreshUser) {
         await refreshUser();
       }
 
-      // 3. Update local state & localStorage
       setProfile(updatedProfile);
       localStorage.setItem(
         PROFILE_STORAGE_KEY,
@@ -239,17 +342,10 @@ export default function CustomerProfile() {
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (error) {
       console.error("Could not save customer profile:", error);
-      // Fallback local update
-      setProfile(updatedProfile);
-      localStorage.setItem(
-        PROFILE_STORAGE_KEY,
-        JSON.stringify(updatedProfile)
-      );
       setSaveError(
         error?.response?.data?.error ||
-        "Profile saved locally, but server update failed."
+          "Could not save profile changes. Please try again."
       );
-      setEditMode(false);
     } finally {
       setSaving(false);
     }
@@ -318,8 +414,20 @@ export default function CustomerProfile() {
   // RENDER
   // ======================================================
 
+  function selectSection(sectionId) {
+    setMobileNavOpen(false);
+    if (sectionId === "edit-profile") {
+      setActiveSection("overview");
+      startEditing();
+      return;
+    }
+    setEditMode(false);
+    setActiveSection(sectionId);
+    setSearchParams({ tab: sectionId }, { replace: true });
+  }
+
   return (
-    <div className="min-h-screen bg-cream font-body text-ink">
+    <div className="min-h-screen bg-cream font-body text-ink overflow-x-hidden">
 
       <Navbar />
 
@@ -334,50 +442,83 @@ export default function CustomerProfile() {
 
         <div className="absolute -bottom-32 -left-32 w-80 h-80 rounded-full bg-forest/10 blur-3xl pointer-events-none" />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
 
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
 
             {/* PROFILE IDENTITY */}
 
-            <div className="flex items-center gap-5 sm:gap-6">
+            <div className="flex items-center gap-4 sm:gap-6 min-w-0 flex-1">
 
               {/* Avatar */}
 
               <div className="relative shrink-0">
 
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-ink text-cream flex items-center justify-center shadow-lg">
-
-                  <span className="font-display text-4xl sm:text-5xl">
-                    {profileInitial}
-                  </span>
-
+                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl bg-ink text-cream flex items-center justify-center shadow-lg overflow-hidden border-2 border-white">
+                  {avatarPreview || profile.avatar ? (
+                    <img
+                      src={avatarPreview || profile.avatar}
+                      alt={profile.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="font-display text-4xl sm:text-5xl">
+                      {profileInitial}
+                    </span>
+                  )}
+                  {avatarUploading && (
+                    <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center text-white text-[10px] font-semibold">
+                      <Loader2 size={18} className="animate-spin mb-1" />
+                      {avatarProgress}%
+                    </div>
+                  )}
                 </div>
 
-                <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-forest text-white flex items-center justify-center border-4 border-cream">
-                  <Check size={13} strokeWidth={3} />
-                </div>
+                <label
+                  title="Upload profile picture"
+                  className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-forest text-white flex items-center justify-center border-4 border-cream cursor-pointer hover:bg-amber-dark transition-colors"
+                >
+                  <Camera size={13} />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleAvatarUpload}
+                    disabled={avatarUploading}
+                    className="hidden"
+                  />
+                </label>
+
+                {profile.avatar && !avatarUploading && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAvatar}
+                    title="Remove profile picture"
+                    className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-white text-rose-600 border border-border shadow-sm flex items-center justify-center hover:bg-rose-50 transition-colors"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
 
               </div>
 
               {/* Name */}
 
-              <div>
+              <div className="min-w-0 flex-1">
 
                 <div className="flex items-center gap-2 mb-1">
 
                   <p className="text-xs uppercase tracking-[0.18em] text-forest font-semibold">
-                    My account
+                    Customer My Profile
                   </p>
 
                 </div>
 
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl break-words">
                   {profile.name}
                 </h1>
 
-                <p className="text-sm text-ink-soft mt-2">
-                  Your personal CraftConnect space.
+                <p className="text-sm text-ink-soft mt-1.5">
+                  Personal details, orders, saved crafts, and account settings.
                 </p>
 
               </div>
@@ -387,14 +528,22 @@ export default function CustomerProfile() {
             {/* EDIT BUTTON */}
 
             {!editMode && (
-              <button
-                type="button"
-                onClick={startEditing}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-ink text-cream text-sm font-medium hover:bg-amber-dark hover:-translate-y-0.5 transition-all shadow-sm"
-              >
-                <Pencil size={15} />
-                Edit profile
-              </button>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <Link
+                  to="/customer/dashboard"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 rounded-full border border-border bg-white text-ink text-sm font-medium hover:border-amber transition-all shadow-sm whitespace-nowrap"
+                >
+                  Open Dashboard
+                </Link>
+                <button
+                  type="button"
+                  onClick={startEditing}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 rounded-full bg-ink text-cream text-sm font-medium hover:bg-amber-dark transition-all shadow-sm whitespace-nowrap"
+                >
+                  <Pencil size={15} />
+                  Edit profile
+                </button>
+              </div>
             )}
 
           </div>
@@ -419,13 +568,13 @@ export default function CustomerProfile() {
 
           <button
             type="button"
-            onClick={() => setActiveSection("orders")}
-            className="group text-left bg-white border border-border rounded-2xl p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
+            onClick={() => selectSection("orders")}
+            className="group min-w-0 text-left bg-white border border-border rounded-2xl p-4 sm:p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
           >
 
             <div className="flex items-start justify-between">
 
-              <div className="w-10 h-10 rounded-xl bg-amber-light/25 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-amber-light/25 flex items-center justify-center shrink-0">
                 <Package
                   size={19}
                   className="text-amber-dark"
@@ -434,16 +583,16 @@ export default function CustomerProfile() {
 
               <ChevronRight
                 size={16}
-                className="text-border group-hover:text-amber transition-colors"
+                className="text-border group-hover:text-amber transition-colors shrink-0"
               />
 
             </div>
 
-            <p className="font-display text-2xl mt-5">
+            <p className="font-display text-2xl mt-4 sm:mt-5">
               {orderCount}
             </p>
 
-            <p className="text-xs text-ink-soft mt-1">
+            <p className="text-xs text-ink-soft mt-1 truncate">
               Orders
             </p>
 
@@ -453,13 +602,13 @@ export default function CustomerProfile() {
 
           <button
             type="button"
-            onClick={() => setActiveSection("wishlist")}
-            className="group text-left bg-white border border-border rounded-2xl p-5 hover:border-rose/30 hover:-translate-y-0.5 transition-all shadow-sm"
+            onClick={() => selectSection("wishlist")}
+            className="group min-w-0 text-left bg-white border border-border rounded-2xl p-4 sm:p-5 hover:border-rose/30 hover:-translate-y-0.5 transition-all shadow-sm"
           >
 
             <div className="flex items-start justify-between">
 
-              <div className="w-10 h-10 rounded-xl bg-rose/10 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-rose/10 flex items-center justify-center shrink-0">
                 <Heart
                   size={19}
                   className="text-rose"
@@ -468,16 +617,16 @@ export default function CustomerProfile() {
 
               <ChevronRight
                 size={16}
-                className="text-border group-hover:text-rose transition-colors"
+                className="text-border group-hover:text-rose transition-colors shrink-0"
               />
 
             </div>
 
-            <p className="font-display text-2xl mt-5">
+            <p className="font-display text-2xl mt-4 sm:mt-5">
               {wishlistCount}
             </p>
 
-            <p className="text-xs text-ink-soft mt-1">
+            <p className="text-xs text-ink-soft mt-1 truncate">
               Liked crafts
             </p>
 
@@ -487,13 +636,13 @@ export default function CustomerProfile() {
 
           <button
             type="button"
-            onClick={() => setActiveSection("reviews")}
-            className="group text-left bg-white border border-border rounded-2xl p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
+            onClick={() => selectSection("reviews")}
+            className="group min-w-0 text-left bg-white border border-border rounded-2xl p-4 sm:p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
           >
 
             <div className="flex items-start justify-between">
 
-              <div className="w-10 h-10 rounded-xl bg-amber/15 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-amber/15 flex items-center justify-center shrink-0">
                 <Star
                   size={19}
                   className="text-amber-dark fill-amber"
@@ -502,16 +651,16 @@ export default function CustomerProfile() {
 
               <ChevronRight
                 size={16}
-                className="text-border group-hover:text-amber transition-colors"
+                className="text-border group-hover:text-amber transition-colors shrink-0"
               />
 
             </div>
 
-            <p className="font-display text-2xl mt-5">
+            <p className="font-display text-2xl mt-4 sm:mt-5">
               {reviewCount}
             </p>
 
-            <p className="text-xs text-ink-soft mt-1">
+            <p className="text-xs text-ink-soft mt-1 truncate">
               Creator reviews
             </p>
 
@@ -519,14 +668,15 @@ export default function CustomerProfile() {
 
           {/* CART */}
 
-          <Link
-            to="/cart"
-            className="group bg-white border border-border rounded-2xl p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
+          <button
+            type="button"
+            onClick={() => selectSection("cart")}
+            className="group min-w-0 text-left bg-white border border-border rounded-2xl p-4 sm:p-5 hover:border-amber/40 hover:-translate-y-0.5 transition-all shadow-sm"
           >
 
             <div className="flex items-start justify-between">
 
-              <div className="w-10 h-10 rounded-xl bg-forest/10 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-forest/10 flex items-center justify-center shrink-0">
                 <ShoppingBag
                   size={19}
                   className="text-forest-dark"
@@ -535,20 +685,20 @@ export default function CustomerProfile() {
 
               <ChevronRight
                 size={16}
-                className="text-border group-hover:text-forest transition-colors"
+                className="text-border group-hover:text-forest transition-colors shrink-0"
               />
 
             </div>
 
-            <p className="font-display text-2xl mt-5">
+            <p className="font-display text-2xl mt-4 sm:mt-5">
               {cartCount}
             </p>
 
-            <p className="text-xs text-ink-soft mt-1">
+            <p className="text-xs text-ink-soft mt-1 truncate">
               Items in cart
             </p>
 
-          </Link>
+          </button>
 
         </div>
 
@@ -582,27 +732,37 @@ export default function CustomerProfile() {
           </Link>
         </div>
 
+        {/* MOBILE SIDEBAR TOGGLE */}
+        <div className="mb-4 lg:hidden flex justify-end">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-border text-xs font-semibold text-ink shadow-xs"
+          >
+            {mobileNavOpen ? <X size={15} /> : <Menu size={15} />}
+            <span>{mobileNavOpen ? "Hide Menu" : "Account Menu"}</span>
+          </button>
+        </div>
+
         {/* ==================================================
             LAYOUT
         ================================================== */}
 
-        <div className="grid lg:grid-cols-[240px_1fr] gap-6 lg:gap-8">
+        <div className="grid lg:grid-cols-[250px_1fr] gap-6 lg:gap-8">
 
           {/* ==================================================
-              SIDEBAR
+              SIDEBAR (12 OPTIONS)
           ================================================== */}
 
-          <aside>
+          <aside className={`${mobileNavOpen ? "block" : "hidden"} lg:block`}>
 
-            <div className="bg-white border border-border rounded-2xl p-2 sticky top-24">
+            <div className="bg-white border border-border rounded-2xl p-2 sticky top-24 space-y-0.5">
 
               <button
                 type="button"
-                onClick={() =>
-                  setActiveSection("overview")
-                }
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-left transition-colors ${
-                  activeSection === "overview"
+                onClick={() => selectSection("overview")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "overview"
                     ? "bg-cream text-ink font-semibold"
                     : "text-ink-soft hover:bg-cream"
                 }`}
@@ -613,20 +773,18 @@ export default function CustomerProfile() {
 
               <button
                 type="button"
-                onClick={() =>
-                  setActiveSection("orders")
-                }
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-left transition-colors ${
-                  activeSection === "orders"
+                onClick={() => selectSection("orders")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "orders"
                     ? "bg-cream text-ink font-semibold"
                     : "text-ink-soft hover:bg-cream"
                 }`}
               >
                 <Package size={17} />
-                My orders
+                My Orders
 
                 {orderCount > 0 && (
-                  <span className="ml-auto text-xs">
+                  <span className="ml-auto text-xs font-semibold">
                     {orderCount}
                   </span>
                 )}
@@ -634,20 +792,18 @@ export default function CustomerProfile() {
 
               <button
                 type="button"
-                onClick={() =>
-                  setActiveSection("wishlist")
-                }
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-left transition-colors ${
-                  activeSection === "wishlist"
+                onClick={() => selectSection("wishlist")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "wishlist"
                     ? "bg-cream text-ink font-semibold"
                     : "text-ink-soft hover:bg-cream"
                 }`}
               >
                 <Heart size={17} />
-                Liked crafts
+                Liked Crafts
 
                 {wishlistCount > 0 && (
-                  <span className="ml-auto text-xs text-rose">
+                  <span className="ml-auto text-xs text-rose font-semibold">
                     {wishlistCount}
                   </span>
                 )}
@@ -655,17 +811,15 @@ export default function CustomerProfile() {
 
               <button
                 type="button"
-                onClick={() =>
-                  setActiveSection("reviews")
-                }
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-left transition-colors ${
-                  activeSection === "reviews"
+                onClick={() => selectSection("reviews")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "reviews"
                     ? "bg-cream text-ink font-semibold"
                     : "text-ink-soft hover:bg-cream"
                 }`}
               >
                 <Star size={17} />
-                Creator reviews
+                Creator Reviews
 
                 {reviewCount > 0 && (
                   <span className="ml-auto text-xs text-amber-dark font-semibold">
@@ -674,26 +828,127 @@ export default function CustomerProfile() {
                 )}
               </button>
 
-              <Link
-                to="/cart"
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-ink-soft hover:bg-cream transition-colors"
+              <button
+                type="button"
+                onClick={() => selectSection("cart")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "cart"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
               >
                 <ShoppingBag size={17} />
-                Shopping cart
+                Shopping Cart
 
                 {cartCount > 0 && (
-                  <span className="ml-auto text-xs text-amber-dark">
+                  <span className="ml-auto text-xs text-amber-dark font-semibold">
                     {cartCount}
                   </span>
                 )}
-              </Link>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("requirements")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "requirements"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <Sparkles size={17} />
+                My Requirements
+
+                {requirements.length > 0 && (
+                  <span className="ml-auto text-xs text-amber-dark font-semibold">
+                    {requirements.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("payments")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "payments"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <CreditCard size={17} />
+                Payments
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("conversations")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "conversations"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <MessageSquare size={17} />
+                Conversations
+
+                {chatUnreadCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full bg-amber/20 text-amber-dark text-[10px] font-bold">
+                    {chatUnreadCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("notifications")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "notifications"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <Bell size={17} />
+                Notifications
+
+                {unreadNotifCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full bg-amber/20 text-amber-dark text-[10px] font-bold">
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("edit-profile")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  editMode
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <Pencil size={17} />
+                Edit Profile
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection("settings")}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-left transition-colors ${
+                  !editMode && activeSection === "settings"
+                    ? "bg-cream text-ink font-semibold"
+                    : "text-ink-soft hover:bg-cream"
+                }`}
+              >
+                <Settings size={17} />
+                Account Settings
+              </button>
 
               <div className="h-px bg-border my-2" />
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-rose-dark hover:bg-rose/5 transition-colors"
+                className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-rose-dark hover:bg-rose/5 transition-colors text-left"
               >
                 <LogOut size={17} />
                 Logout
@@ -713,7 +968,7 @@ export default function CustomerProfile() {
             {saveSuccess && (
               <div className="p-4 rounded-2xl bg-green-50 border border-green-200 text-green-700 text-sm flex items-center gap-2">
                 <CheckCircle size={17} />
-                <span>Your profile has been saved and synced with the MakerMatch database.</span>
+                <span>Your profile has been saved and synced with CraftConnect.</span>
               </div>
             )}
 
@@ -1235,70 +1490,85 @@ export default function CustomerProfile() {
                                 0
                               );
 
+                            const isTrackingOpen = String(expandedTrackOrderId) === String(orderId);
+                            const isPendingPay =
+                              String(order.paymentStatus || order.payment_status || "").toLowerCase() === "pending" &&
+                              String(order.rawStatus || order.status || "").toLowerCase() !== "cancelled";
+
                             return (
-                              <Link
+                              <div
                                 key={orderId}
-                                to={`/orders/${orderId}`}
-                                className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl border border-border hover:border-amber/40 hover:bg-cream/50 transition-all"
+                                className="rounded-2xl border border-border overflow-hidden bg-white"
                               >
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 hover:bg-cream/40 transition-all">
+                                  <Link
+                                    to={`/orders/${orderId}`}
+                                    className="flex items-center gap-4 min-w-0 flex-1"
+                                  >
+                                    <div className="w-11 h-11 rounded-xl bg-cream flex items-center justify-center shrink-0">
+                                      <Package size={18} className="text-amber-dark" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-medium truncate">
+                                        Order #{order.orderNumber || String(orderId).slice(-8)} — {order.craftName || "Handmade Craft"}
+                                      </p>
+                                      <p className="text-xs text-ink-soft mt-1">
+                                        {order.production_stage_label || status} · Payment: {order.paymentStatus || order.payment_status || "Paid"}
+                                      </p>
+                                    </div>
+                                  </Link>
 
-                                <div className="flex items-center gap-4">
+                                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                                    <span
+                                      className={`px-3 py-1 rounded-full text-[11px] font-medium ${getStatusClass(
+                                        status
+                                      )}`}
+                                    >
+                                      {status}
+                                    </span>
 
-                                  <div className="w-11 h-11 rounded-xl bg-cream flex items-center justify-center shrink-0">
-                                    <Package
-                                      size={18}
-                                      className="text-amber-dark"
+                                    {total > 0 && (
+                                      <span className="font-display text-lg">
+                                        ₹{total.toLocaleString("en-IN")}
+                                      </span>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedTrackOrderId(isTrackingOpen ? null : orderId)
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border text-xs font-semibold hover:border-amber transition"
+                                    >
+                                      <Truck size={13} className="text-forest" />
+                                      {isTrackingOpen ? "Hide Tracking" : "Production Tracking"}
+                                    </button>
+
+                                    {isPendingPay && (
+                                      <RazorpayCheckoutButton
+                                        orderId={order.backendId || order.id}
+                                        orderNumber={order.orderNumber || orderId}
+                                        amount={total}
+                                        label="Pay"
+                                        onSuccess={() => {
+                                          if (refreshOrders) refreshOrders();
+                                        }}
+                                        onError={(msg) => alert(msg)}
+                                      />
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isTrackingOpen && (
+                                  <div className="p-4 border-t border-border bg-cream/30">
+                                    <ProductionTrackingPanel
+                                      orderId={order.backendId || order.id}
+                                      initialOrder={order}
+                                      mode="customer"
                                     />
                                   </div>
-
-                                  <div>
-
-                                    <p className="text-sm font-medium">
-                                      Order #
-                                      {String(
-                                        orderId
-                                      ).slice(-8)}
-                                    </p>
-
-                                    <p className="text-xs text-ink-soft mt-1">
-                                      {order.items?.length ||
-                                        order.products
-                                          ?.length ||
-                                        0}{" "}
-                                      item(s)
-                                    </p>
-
-                                  </div>
-
-                                </div>
-
-                                <div className="flex items-center gap-4">
-
-                                  <span
-                                    className={`px-3 py-1.5 rounded-full text-[11px] font-medium ${getStatusClass(
-                                      status
-                                    )}`}
-                                  >
-                                    {status}
-                                  </span>
-
-                                  {total > 0 && (
-                                    <span className="font-display text-lg">
-                                      ₹
-                                      {total.toLocaleString(
-                                        "en-IN"
-                                      )}
-                                    </span>
-                                  )}
-
-                                  <ChevronRight
-                                    size={16}
-                                    className="text-ink-soft group-hover:text-amber"
-                                  />
-
-                                </div>
-
-                              </Link>
+                                )}
+                              </div>
                             );
                           }
                         )}
@@ -1456,7 +1726,7 @@ export default function CustomerProfile() {
                             Creator Reviews ({customerReviews.length})
                           </h2>
                           <p className="text-sm text-ink-soft mt-1">
-                            Feedback you have given to artisans and makers on MakerMatch.
+                            Feedback you have given to artisans and makers on CraftConnect.
                           </p>
                         </div>
                       </div>
@@ -1524,6 +1794,219 @@ export default function CustomerProfile() {
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* ==================================================
+                    SHOPPING CART SUMMARY
+                ================================================== */}
+                {activeSection === "cart" && (
+                  <div className="bg-white border border-border rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-forest font-semibold">
+                          Ready to Checkout
+                        </p>
+                        <h2 className="font-display text-3xl mt-1">
+                          Shopping Cart ({cartCount})
+                        </h2>
+                      </div>
+                      <div className="flex gap-2">
+                        <Link
+                          to="/cart"
+                          className="px-4 py-2 rounded-full border border-border text-xs font-semibold hover:border-amber"
+                        >
+                          Manage Cart
+                        </Link>
+                        {cartItems.length > 0 && (
+                          <Link
+                            to="/checkout"
+                            className="px-5 py-2 rounded-full bg-ink text-cream text-xs font-semibold hover:bg-amber-dark"
+                          >
+                            Proceed to Checkout
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+
+                    {cartItems.length === 0 ? (
+                      <EmptyState
+                        icon={<ShoppingBag size={24} />}
+                        title="Your cart is empty"
+                        text="Explore handmade crafts and add items to your cart."
+                        actionText="Explore Crafts"
+                        actionLink="/explore"
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {cartItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-cream/40 p-4"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className="w-14 h-14 rounded-xl object-cover border border-border shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold truncate">{item.name}</p>
+                                <p className="text-xs text-ink-soft">
+                                  Qty: {item.quantity} · ₹{Number(item.price).toLocaleString("en-IN")}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="font-display text-lg shrink-0">
+                              ₹{Number(item.price * item.quantity).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="flex items-center justify-between pt-4 border-t border-border">
+                          <span className="text-sm font-medium text-ink-soft">Cart Subtotal</span>
+                          <span className="font-display text-2xl text-forest">
+                            ₹{Number(cartSubtotal || 0).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ==================================================
+                    MY REQUIREMENTS
+                ================================================== */}
+                {activeSection === "requirements" && (
+                  <div className="bg-white border border-border rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-amber-dark font-semibold">
+                          Custom Orders
+                        </p>
+                        <h2 className="font-display text-3xl mt-1">
+                          My Requirements ({requirements.length})
+                        </h2>
+                      </div>
+                      <Link
+                        to="/requirements"
+                        className="px-5 py-2.5 rounded-full bg-ink text-cream text-xs font-semibold hover:bg-amber-dark"
+                      >
+                        Post / Compare Quotes
+                      </Link>
+                    </div>
+
+                    {requirements.length === 0 ? (
+                      <EmptyState
+                        icon={<Sparkles size={24} />}
+                        title="No custom requirements yet"
+                        text="Share your custom design idea and receive private quotations from skilled artisans."
+                        actionText="Post a Requirement"
+                        actionLink="/requirements"
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {requirements.map((req) => (
+                          <div
+                            key={req.id}
+                            className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-cream/40 p-4"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-forest">
+                                {req.status}
+                              </span>
+                              <p className="text-base font-display mt-0.5 truncate">{req.title}</p>
+                              <p className="text-xs text-ink-soft">
+                                Budget: ₹{Number(req.budget || 0).toLocaleString("en-IN")} · Qty: {req.quantity}
+                              </p>
+                            </div>
+                            <Link
+                              to="/requirements?tab=dashboard"
+                              className="px-4 py-2 rounded-full border border-border bg-white text-xs font-semibold hover:border-amber"
+                            >
+                              View Quotes ({req.quotationsCount || 0})
+                            </Link>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ==================================================
+                    PAYMENTS
+                ================================================== */}
+                {activeSection === "payments" && <PaymentsPanel role="customer" />}
+
+                {/* ==================================================
+                    CONVERSATIONS
+                ================================================== */}
+                {activeSection === "conversations" && (
+                  <ChatWorkspace role="customer" embedded />
+                )}
+
+                {/* ==================================================
+                    NOTIFICATIONS
+                ================================================== */}
+                {activeSection === "notifications" && (
+                  <div className="bg-white border border-border rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-amber-dark font-semibold">
+                          Updates
+                        </p>
+                        <h2 className="font-display text-3xl mt-1">
+                          Notifications ({unreadNotifCount} unread)
+                        </h2>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={markAllAsRead}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-border text-xs font-semibold hover:bg-cream"
+                        >
+                          <CheckCheck size={14} /> Mark all read
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearNotifications}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-rose/30 text-rose text-xs font-semibold hover:bg-rose/5"
+                        >
+                          <Trash2 size={14} /> Clear all
+                        </button>
+                      </div>
+                    </div>
+
+                    {notifications.length === 0 ? (
+                      <p className="text-sm text-ink-soft py-10 text-center">
+                        No notifications right now.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {notifications.map((notif, idx) => (
+                          <NotificationItem
+                            key={notif.id}
+                            notification={notif}
+                            index={idx}
+                            onRead={markAsRead}
+                            onDelete={deleteNotification}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ==================================================
+                    ACCOUNT SETTINGS
+                ================================================== */}
+                {activeSection === "settings" && (
+                  <AccountSettingsPanel
+                    roleLabel="Customer"
+                    onLogout={handleLogout}
+                    onForceRedirectLogin={() => {
+                      if (clearAuthStorage) clearAuthStorage();
+                      navigate("/login");
+                    }}
+                  />
                 )}
 
               </>

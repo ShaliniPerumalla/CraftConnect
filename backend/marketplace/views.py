@@ -12,13 +12,21 @@ from rest_framework.permissions import (
 )
 from rest_framework.response import Response
 
-from .cloudinary_utils import upload_marketplace_image
-from .models import Category, CreatorProfile, Product
+from accounts.permissions import IsVerifiedCreator, IsVerifiedUser
+from accounts.services import determine_user_role
+from .cloudinary_utils import (
+    delete_marketplace_image,
+    get_max_image_size_bytes,
+    upload_marketplace_image,
+)
+from .models import CartItem, Category, CreatorProfile, Product, WishlistItem
 from .permissions import IsOwnerOrReadOnly
 from .serializers import (
+    CartItemSerializer,
     CategorySerializer,
     CreatorProfileSerializer,
     ProductSerializer,
+    WishlistItemSerializer,
 )
 
 
@@ -49,7 +57,13 @@ class CreatorProfileViewSet(viewsets.ModelViewSet):
     permission_classes = [IsOwnerOrReadOnly]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().filter(
+            Q(user__is_active=True)
+            & (
+                Q(user__account_state__isnull=True)
+                | Q(user__account_state__is_deactivated=False, user__account_state__is_deleted=False)
+            )
+        )
 
         search_query = (
             self.request.query_params.get("search")
@@ -92,10 +106,10 @@ class CreatorProfileViewSet(viewsets.ModelViewSet):
     @action(
         detail=False,
         methods=["get", "put", "patch"],
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsVerifiedCreator],
     )
     def me(self, request):
-        """Get or update the logged-in user's creator profile."""
+        """Get or update the logged-in creator's profile."""
         profile, _ = CreatorProfile.objects.get_or_create(
             user=request.user,
             defaults={
@@ -111,7 +125,10 @@ class CreatorProfileViewSet(viewsets.ModelViewSet):
                 partial=request.method == "PATCH",
             )
             serializer.is_valid(raise_exception=True)
-            serializer.save()
+            updated = serializer.save()
+            if updated.name and updated.name != request.user.first_name:
+                request.user.first_name = updated.name[:150]
+                request.user.save(update_fields=["first_name"])
             return Response(serializer.data)
 
         return Response(self.get_serializer(profile).data)
@@ -128,6 +145,8 @@ class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
 
     def get_permissions(self):
+        if self.action == "my_crafts":
+            return [IsVerifiedCreator()]
         if self.action == "create":
             return [IsAuthenticated()]
         return [IsOwnerOrReadOnly()]
@@ -142,6 +161,17 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = Product.objects.select_related(
                 "creator", "category"
             ).prefetch_related("images")
+        else:
+            queryset = queryset.filter(
+                Q(creator__user__is_active=True)
+                & (
+                    Q(creator__user__account_state__isnull=True)
+                    | Q(
+                        creator__user__account_state__is_deactivated=False,
+                        creator__user__account_state__is_deleted=False,
+                    )
+                )
+            )
 
         search_query = (
             self.request.query_params.get("search")
@@ -226,6 +256,11 @@ class ProductViewSet(viewsets.ModelViewSet):
             raise PermissionDenied(
                 "Authentication required to create a product."
             )
+        role = determine_user_role(self.request.user)
+        if role not in ("creator", "admin"):
+            raise PermissionDenied(
+                "Only verified creators can publish products."
+            )
 
         profile, _ = CreatorProfile.objects.get_or_create(
             user=self.request.user,
@@ -239,7 +274,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     @action(
         detail=False,
         methods=["get"],
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsVerifiedCreator],
     )
     def my_crafts(self, request):
         """List products belonging to the logged-in creator."""
@@ -254,32 +289,214 @@ class ProductViewSet(viewsets.ModelViewSet):
 
 
 class ImageUploadView(views.APIView):
-    """Upload marketplace images using the configured image service."""
+    """Upload single or multiple marketplace/profile/chat images with configurable size limit."""
 
     parser_classes = [MultiPartParser, FormParser]
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedUser]
 
     def post(self, request, *args, **kwargs):
-        file_obj = request.FILES.get("image") or request.FILES.get("file")
+        files = request.FILES.getlist("images") or request.FILES.getlist("files")
+        if not files:
+            single = request.FILES.get("image") or request.FILES.get("file")
+            if single:
+                files = [single]
 
-        if not file_obj:
+        if not files:
             return Response(
-                {"error": "No image file provided. Attach an 'image' file."},
+                {"error": "No image file provided. Attach an 'image' or 'images' file."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        folder = (request.data.get("folder") or "marketplace_uploads").strip()
+        max_size_mb = int(get_max_image_size_bytes() / (1024 * 1024))
+
+        uploaded = []
         try:
-            result = upload_marketplace_image(file_obj)
+            for file_obj in files:
+                result = upload_marketplace_image(file_obj, folder=folder)
+                url = result["url"]
+                if url and url.startswith("/"):
+                    url = request.build_absolute_uri(url)
+                uploaded.append(
+                    {
+                        "url": url,
+                        "public_id": result["public_id"],
+                        "size": result.get("size", 0),
+                    }
+                )
+        except Exception as exc:
+            detail = getattr(exc, "detail", None)
+            msg = str(detail[0]) if isinstance(detail, list) and detail else str(detail or exc)
             return Response(
-                {
-                    "message": "Image uploaded successfully.",
-                    "url": result["url"],
-                    "public_id": result["public_id"],
-                },
-                status=status.HTTP_201_CREATED,
-            )
-        except Exception:
-            return Response(
-                {"error": "Image upload failed. Check the image service configuration and file."},
+                {"error": msg or "Image upload failed."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        first = uploaded[0]
+        return Response(
+            {
+                "message": "Image uploaded successfully.",
+                "url": first["url"],
+                "public_id": first["public_id"],
+                "files": uploaded,
+                "max_size_mb": max_size_mb,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ImageDeleteView(views.APIView):
+    """Safely delete an uploaded local marketplace image."""
+
+    permission_classes = [IsVerifiedUser]
+
+    def post(self, request):
+        url = (request.data.get("url") or "").strip()
+        public_id = (request.data.get("public_id") or "").strip()
+        deleted = delete_marketplace_image(image_url=url, public_id=public_id)
+        return Response({"deleted": deleted}, status=status.HTTP_200_OK)
+
+
+class CartView(views.APIView):
+    """Persistent cart management with backend price and stock validation."""
+
+    permission_classes = [IsVerifiedUser]
+
+    def _serialize_cart(self, user):
+        items = (
+            CartItem.objects.filter(user=user, product__is_active=True)
+            .select_related("product", "product__creator", "product__category")
+            .prefetch_related("product__images")
+        )
+        serialized = CartItemSerializer(items, many=True).data
+        subtotal = sum(float(i["line_total"]) for i in serialized)
+        delivery_fee = 0.0 if subtotal == 0 or subtotal >= 999 else 79.0
+        return {
+            "items": serialized,
+            "subtotal": round(subtotal, 2),
+            "delivery_fee": delivery_fee,
+            "total": round(subtotal + delivery_fee, 2),
+        }
+
+    def get(self, request):
+        return Response(self._serialize_cart(request.user), status=status.HTTP_200_OK)
+
+    def post(self, request):
+        product_id = request.data.get("product") or request.data.get("product_id")
+        quantity = int(request.data.get("quantity") or 1)
+        if quantity < 1:
+            return Response({"error": "Quantity must be at least 1."}, status=status.HTTP_400_BAD_REQUEST)
+
+        product = Product.objects.filter(id=product_id, is_active=True).first()
+        if not product:
+            return Response({"error": "Product is unavailable or does not exist."}, status=status.HTTP_404_NOT_FOUND)
+
+        if product.stock < 1:
+            return Response({"error": "This product is out of stock."}, status=status.HTTP_400_BAD_REQUEST)
+
+        item, created = CartItem.objects.get_or_create(
+            user=request.user,
+            product=product,
+            defaults={"quantity": min(quantity, product.stock)},
+        )
+        if not created:
+            new_qty = item.quantity + quantity
+            if new_qty > product.stock:
+                return Response(
+                    {"error": f"Only {product.stock} unit(s) available in stock."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            item.quantity = new_qty
+            item.save(update_fields=["quantity", "updated_at"])
+        elif quantity > product.stock:
+            return Response(
+                {"error": f"Only {product.stock} unit(s) available in stock."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(self._serialize_cart(request.user), status=status.HTTP_200_OK)
+
+    def delete(self, request):
+        CartItem.objects.filter(user=request.user).delete()
+        return Response(self._serialize_cart(request.user), status=status.HTTP_200_OK)
+
+
+class CartItemDetailView(views.APIView):
+    """Update quantity or remove a specific product from cart."""
+
+    permission_classes = [IsVerifiedUser]
+
+    def patch(self, request, product_id):
+        item = CartItem.objects.filter(user=request.user, product_id=product_id).select_related("product").first()
+        if not item:
+            return Response({"error": "Cart item not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        quantity = int(request.data.get("quantity") or 0)
+        if quantity <= 0:
+            item.delete()
+        else:
+            if not item.product.is_active or item.product.stock < quantity:
+                return Response(
+                    {"error": f"Only {item.product.stock} unit(s) available in stock."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            item.quantity = quantity
+            item.save(update_fields=["quantity", "updated_at"])
+
+        return Response(CartView()._serialize_cart(request.user), status=status.HTTP_200_OK)
+
+    def delete(self, request, product_id):
+        CartItem.objects.filter(user=request.user, product_id=product_id).delete()
+        return Response(CartView()._serialize_cart(request.user), status=status.HTTP_200_OK)
+
+
+class WishlistView(views.APIView):
+    """Persistent per-user wishlist endpoints."""
+
+    permission_classes = [IsVerifiedUser]
+
+    def get(self, request):
+        items = (
+            WishlistItem.objects.filter(user=request.user, product__is_active=True)
+            .select_related("product", "product__creator", "product__category")
+            .prefetch_related("product__images")
+        )
+        return Response(WishlistItemSerializer(items, many=True).data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        product_id = request.data.get("product") or request.data.get("product_id")
+        product = Product.objects.filter(id=product_id, is_active=True).first()
+        if not product:
+            return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        existing = WishlistItem.objects.filter(user=request.user, product=product).first()
+        if existing and request.data.get("toggle", True):
+            existing.delete()
+            liked = False
+        elif not existing:
+            WishlistItem.objects.create(user=request.user, product=product)
+            liked = True
+        else:
+            liked = True
+
+        items = (
+            WishlistItem.objects.filter(user=request.user, product__is_active=True)
+            .select_related("product", "product__creator", "product__category")
+            .prefetch_related("product__images")
+        )
+        return Response(
+            {"liked": liked, "items": WishlistItemSerializer(items, many=True).data},
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, product_id=None):
+        if product_id:
+            WishlistItem.objects.filter(user=request.user, product_id=product_id).delete()
+        else:
+            WishlistItem.objects.filter(user=request.user).delete()
+        items = (
+            WishlistItem.objects.filter(user=request.user, product__is_active=True)
+            .select_related("product", "product__creator", "product__category")
+            .prefetch_related("product__images")
+        )
+        return Response(WishlistItemSerializer(items, many=True).data, status=status.HTTP_200_OK)

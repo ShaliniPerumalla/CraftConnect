@@ -6,8 +6,9 @@ from django.contrib.auth import get_user_model
 from .models import Review
 from .serializers import ReviewSerializer
 from orders.models import Order
-from marketplace.models import CreatorProfile
+from marketplace.models import CreatorProfile, Product
 from notifications.services import create_notification
+from accounts.services import determine_user_role, is_user_verified
 
 User = get_user_model()
 
@@ -16,10 +17,11 @@ class ReviewListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
-        qs = Review.objects.all().select_related('customer', 'creator', 'order')
+        qs = Review.objects.all().select_related('customer', 'creator', 'order', 'product')
         creator_id = self.request.query_params.get('creator') or self.request.query_params.get('creator_id')
         order_id = self.request.query_params.get('order') or self.request.query_params.get('order_id')
         customer_id = self.request.query_params.get('customer') or self.request.query_params.get('customer_id')
+        product_id = self.request.query_params.get('product') or self.request.query_params.get('product_id')
 
         if creator_id:
             user_ids = [creator_id]
@@ -27,6 +29,8 @@ class ReviewListCreateView(generics.ListCreateAPIView):
             if cp:
                 user_ids.append(cp.user_id)
             qs = qs.filter(creator_id__in=user_ids)
+        if product_id:
+            qs = qs.filter(Q(product_id=product_id) | Q(order__items__product_id=product_id)).distinct()
         if order_id:
             qs = qs.filter(order_id=order_id)
         if customer_id:
@@ -37,21 +41,37 @@ class ReviewListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return Response({"error": "Authentication required to review."}, status=status.HTTP_401_UNAUTHORIZED)
+        if not is_user_verified(request.user):
+            return Response({"error": "Please verify your email before posting a review."}, status=status.HTTP_403_FORBIDDEN)
+        if determine_user_role(request.user) == 'creator':
+            return Response({"error": "Creators cannot submit product reviews. Please use a customer account."}, status=status.HTTP_403_FORBIDDEN)
 
         order_id = request.data.get('order') or request.data.get('order_id')
+        product_id = request.data.get('product') or request.data.get('product_id')
         creator_id = request.data.get('creator') or request.data.get('creator_id')
         rating = request.data.get('rating')
-        comment = request.data.get('comment', '').strip()
+        comment = (request.data.get('comment') or '').strip()
 
-        if not order_id and not creator_id:
-            return Response({"error": "Order ID or Creator ID is required."}, status=status.HTTP_400_BAD_REQUEST)
-        if not rating or not (1 <= int(rating) <= 5):
+        if not order_id and not product_id and not creator_id:
+            return Response({"error": "Order ID, Product ID, or Creator ID is required."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            rating_int = int(rating)
+        except (TypeError, ValueError):
+            rating_int = 0
+        if not (1 <= rating_int <= 5):
             return Response({"error": "Rating must be between 1 and 5."}, status=status.HTTP_400_BAD_REQUEST)
         if not comment:
             return Response({"error": "Review feedback comment is required."}, status=status.HTTP_400_BAD_REQUEST)
 
         order = None
+        product = None
         creator_user = None
+
+        if product_id:
+            product = Product.objects.select_related('creator', 'creator__user').filter(id=product_id).first()
+            if not product:
+                return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+            creator_user = product.creator.user
 
         if order_id:
             try:
@@ -75,8 +95,23 @@ class ReviewListCreateView(generics.ListCreateAPIView):
                 return Response({"error": "A review for this order has already been submitted."}, status=status.HTTP_400_BAD_REQUEST)
 
             creator_user = order.creator
+            if not product:
+                first_item = order.items.select_related('product').filter(product__isnull=False).first()
+                if first_item:
+                    product = first_item.product
+        elif product:
+            if request.user == creator_user:
+                return Response({"error": "You cannot submit a review for your own craft."}, status=status.HTTP_403_FORBIDDEN)
+            if Review.objects.filter(customer=request.user, product=product).exists():
+                return Response({"error": "You have already reviewed this product."}, status=status.HTTP_400_BAD_REQUEST)
+
+            delivered_order = Order.objects.filter(
+                customer=request.user, status='delivered'
+            ).filter(Q(items__product=product) | Q(creator=creator_user)).first()
+            if not delivered_order:
+                return Response({"error": "Only customers with a delivered order for this craft can leave a review."}, status=status.HTTP_403_FORBIDDEN)
+            order = delivered_order if not Review.objects.filter(order=delivered_order).exists() else None
         elif creator_id:
-            # Direct creator review
             creator_user = User.objects.filter(id=creator_id).first()
             if not creator_user:
                 cp = CreatorProfile.objects.filter(id=creator_id).first()
@@ -87,19 +122,22 @@ class ReviewListCreateView(generics.ListCreateAPIView):
                 return Response({"error": "Creator not found."}, status=status.HTTP_404_NOT_FOUND)
 
             if request.user == creator_user:
-                return Response({"error": "You cannot submit a review for yourself."}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({"error": "You cannot submit a review for yourself."}, status=status.HTTP_403_FORBIDDEN)
 
             if Review.objects.filter(customer=request.user, creator=creator_user).exists():
                 return Response({"error": "You have already submitted a review for this creator."}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Check if customer has a completed order with this creator
-            order = Order.objects.filter(customer=request.user, creator=creator_user, status='delivered').first()
+            delivered_order = Order.objects.filter(customer=request.user, creator=creator_user, status='delivered').first()
+            if not delivered_order:
+                return Response({"error": "Only customers with a delivered order from this creator can leave a review."}, status=status.HTTP_403_FORBIDDEN)
+            order = delivered_order if not Review.objects.filter(order=delivered_order).exists() else None
 
         review = Review.objects.create(
             order=order,
+            product=product,
             customer=request.user,
             creator=creator_user,
-            rating=int(rating),
+            rating=rating_int,
             comment=comment
         )
 
@@ -108,8 +146,8 @@ class ReviewListCreateView(generics.ListCreateAPIView):
             recipient=creator_user,
             notification_type='review',
             title='New Review Received',
-            message=f"{request.user.username} left a {rating}★ review.",
-            link=f"/creator-dashboard"
+            message=f"{request.user.username} left a {rating_int}★ review.",
+            link="/creator-dashboard"
         )
 
         return Response(ReviewSerializer(review).data, status=status.HTTP_201_CREATED)

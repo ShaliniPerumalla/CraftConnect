@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertCircle,
   CheckCircle2,
@@ -52,30 +54,48 @@ export default function AdminComplaints() {
     complaints,
     statistics,
     updateComplaintStatus,
+    resolveComplaint,
     deleteComplaint,
   } = useComplaints();
 
+  const [resolutionNotesMap, setResolutionNotesMap] = useState({});
 
   // ====================================================
   // STATUS CHANGE
   // ====================================================
 
-  function handleStatusChange(
+  async function handleStatusChange(
     complaintId,
     event
   ) {
-    updateComplaintStatus(
-      complaintId,
-      event.target.value
-    );
+    try {
+      await updateComplaintStatus(
+        complaintId,
+        event.target.value
+      );
+    } catch (err) {
+      alert(err?.response?.data?.error || "Could not update complaint status.");
+    }
   }
 
+  async function handleResolveSubmit(complaintId) {
+    const notes = (resolutionNotesMap[complaintId] || "").trim();
+    try {
+      await resolveComplaint(complaintId, {
+        resolution_notes: notes || "Resolved by administrator.",
+        status: "Resolved",
+      });
+      setResolutionNotesMap((prev) => ({ ...prev, [complaintId]: "" }));
+    } catch (err) {
+      alert(err?.response?.data?.error || "Could not resolve complaint.");
+    }
+  }
 
   // ====================================================
   // DELETE
   // ====================================================
 
-  function handleDelete(complaintId) {
+  async function handleDelete(complaintId) {
     const confirmed = window.confirm(
       "Are you sure you want to delete this complaint?"
     );
@@ -84,7 +104,11 @@ export default function AdminComplaints() {
       return;
     }
 
-    deleteComplaint(complaintId);
+    try {
+      await deleteComplaint(complaintId);
+    } catch (err) {
+      alert(err?.response?.data?.error || "Could not delete complaint.");
+    }
   }
 
 
@@ -848,6 +872,35 @@ export default function AdminComplaints() {
 
                           </select>
 
+                        </div>
+
+                        <div className="mt-4 space-y-2">
+                          <label
+                            htmlFor={`notes-${complaint.id}`}
+                            className="text-xs text-ink-muted block"
+                          >
+                            Resolution notes
+                          </label>
+                          <textarea
+                            id={`notes-${complaint.id}`}
+                            rows={2}
+                            value={resolutionNotesMap[complaint.id] ?? complaint.resolutionNotes ?? ""}
+                            onChange={(e) =>
+                              setResolutionNotesMap((prev) => ({
+                                ...prev,
+                                [complaint.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Add resolution notes for the customer..."
+                            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-ink outline-none focus:border-forest"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleResolveSubmit(complaint.id)}
+                            className="w-full rounded-xl bg-forest px-3 py-2 text-xs font-semibold text-white hover:bg-forest/90 transition"
+                          >
+                            Save Resolution & Notify
+                          </button>
                         </div>
 
                       </div>

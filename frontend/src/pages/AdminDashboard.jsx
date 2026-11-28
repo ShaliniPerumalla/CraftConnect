@@ -5,20 +5,12 @@ import {
   Users,
   Palette,
   ShoppingBag,
-  ClipboardList,
+  Package,
   MessageSquareWarning,
   Star,
-  BarChart3,
-  ShieldCheck,
   Bell,
-  Search,
-  MoreHorizontal,
-  Clock3,
-  CheckCircle2,
   TrendingUp,
-  DollarSign,
-  ArrowRight,
-  Shield,
+  Trash2,
 } from "lucide-react";
 
 import { useComplaints } from "../context/ComplaintContext";
@@ -26,16 +18,24 @@ import { useOrders } from "../context/OrdersContext";
 import {
   fetchAdminStatistics,
   fetchAdminUsers,
+  updateAdminUser,
   fetchAdminCreators,
   fetchAdminOrders,
   verifyAdminCreator,
+  fetchAdminProducts,
+  updateAdminProduct,
+  deleteAdminProduct,
+  fetchAdminReviews,
+  deleteAdminReview,
 } from "../services/member4Service";
 
 const sidebarItems = [
   { label: "Dashboard", id: "dashboard", icon: LayoutDashboard },
   { label: "Users", id: "users", icon: Users },
   { label: "Creators", id: "creators", icon: Palette },
+  { label: "Products", id: "products", icon: Package },
   { label: "Orders", id: "orders", icon: ShoppingBag },
+  { label: "Reviews", id: "reviews", icon: Star },
   { label: "Complaints", id: "complaints", icon: MessageSquareWarning, link: "/admin/complaints" },
 ];
 
@@ -91,17 +91,28 @@ export default function AdminDashboard() {
 
   const [usersList, setUsersList] = useState([]);
   const [creatorsList, setCreatorsList] = useState([]);
+  const [productsList, setProductsList] = useState([]);
+  const [reviewsList, setReviewsList] = useState([]);
   const [ordersList, setOrdersList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadAdminData() {
       try {
-        const [statsData, usersData, creatorsData, ordersData] = await Promise.allSettled([
+        const [
+          statsData,
+          usersData,
+          creatorsData,
+          ordersData,
+          productsData,
+          reviewsData,
+        ] = await Promise.allSettled([
           fetchAdminStatistics(),
           fetchAdminUsers(),
           fetchAdminCreators(),
           fetchAdminOrders(),
+          fetchAdminProducts(),
+          fetchAdminReviews(),
         ]);
 
         if (statsData.status === "fulfilled" && statsData.value) {
@@ -115,6 +126,12 @@ export default function AdminDashboard() {
         }
         if (ordersData.status === "fulfilled" && Array.isArray(ordersData.value)) {
           setOrdersList(ordersData.value);
+        }
+        if (productsData.status === "fulfilled" && Array.isArray(productsData.value)) {
+          setProductsList(productsData.value);
+        }
+        if (reviewsData.status === "fulfilled" && Array.isArray(reviewsData.value)) {
+          setReviewsList(reviewsData.value);
         }
       } catch (err) {
         console.warn("Failed loading admin portal remote data:", err);
@@ -132,7 +149,49 @@ export default function AdminDashboard() {
         prev.map((c) => (c.id === creatorId ? { ...c, is_verified: !currentStatus } : c))
       );
     } catch (err) {
-      alert("Verification update failed: " + err.message);
+      alert("Verification update failed: " + (err?.response?.data?.error || err.message));
+    }
+  };
+
+  const handleToggleUserActive = async (userId, currentStatus) => {
+    try {
+      await updateAdminUser(userId, { is_active: !currentStatus });
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, is_active: !currentStatus } : u))
+      );
+    } catch (err) {
+      alert("User update failed: " + (err?.response?.data?.error || err.message));
+    }
+  };
+
+  const handleToggleProductActive = async (productId, currentStatus) => {
+    try {
+      const updated = await updateAdminProduct(productId, { is_active: !currentStatus });
+      setProductsList((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, is_active: updated.is_active ?? !currentStatus } : p))
+      );
+    } catch (err) {
+      alert("Product update failed: " + (err?.response?.data?.error || err.message));
+    }
+  };
+
+  const handleDeleteProduct = async (productId) => {
+    if (!window.confirm("Delete this product from the marketplace?")) return;
+    try {
+      await deleteAdminProduct(productId);
+      setProductsList((prev) => prev.filter((p) => p.id !== productId));
+    } catch (err) {
+      alert("Delete failed: " + (err?.response?.data?.error || err.message));
+    }
+  };
+
+  const handleDeleteReview = async (reviewId) => {
+    if (!window.confirm("Remove this review?")) return;
+    try {
+      await deleteAdminReview(reviewId);
+      setReviewsList((prev) => prev.filter((r) => r.id !== reviewId));
+    } catch (err) {
+      alert("Review delete failed: " + (err?.response?.data?.error || err.message));
     }
   };
 
@@ -148,10 +207,10 @@ export default function AdminDashboard() {
             <div>
               <div className="flex items-center gap-2 mb-8">
                 <div className="w-8 h-8 rounded-lg bg-forest text-white flex items-center justify-center font-bold text-sm">
-                  MM
+                  CC
                 </div>
                 <div>
-                  <h2 className="font-semibold text-sm">MakerMatch</h2>
+                  <h2 className="font-semibold text-sm">CraftConnect</h2>
                   <p className="text-[10px] text-amber-dark font-medium uppercase tracking-wider">
                     Admin Portal
                   </p>
@@ -240,25 +299,25 @@ export default function AdminDashboard() {
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <StatCard
                     label="Platform Users"
-                    value={stats.users || usersList.length || 12}
+                    value={stats.users ?? usersList.length ?? 0}
                     icon={Users}
                     color="text-amber-dark"
                   />
                   <StatCard
-                    label="Verified Creators"
-                    value={stats.creators || creatorsList.length || 4}
+                    label="Registered Creators"
+                    value={stats.creators ?? creatorsList.length ?? 0}
                     icon={Palette}
                     color="text-purple-600"
                   />
                   <StatCard
                     label="Orders Processed"
-                    value={stats.orders || displayOrders.length || 8}
+                    value={stats.orders ?? displayOrders.length ?? 0}
                     icon={ShoppingBag}
                     color="text-blue-600"
                   />
                   <StatCard
                     label="Pending Issues"
-                    value={stats.pending_complaints || complaintStats.pending || 0}
+                    value={stats.pending_complaints ?? complaintStats.pending ?? 0}
                     icon={MessageSquareWarning}
                     color="text-red-500"
                   />
@@ -270,7 +329,7 @@ export default function AdminDashboard() {
                     <div>
                       <p className="text-xs text-ink-soft">Delivered Revenue</p>
                       <p className="text-3xl font-display text-forest mt-1">
-                        ₹{(stats.revenue || 45200).toLocaleString("en-IN")}
+                        ₹{Number(stats.revenue || 0).toLocaleString("en-IN")}
                       </p>
                     </div>
                     <div className="w-12 h-12 rounded-2xl bg-forest/10 text-forest flex items-center justify-center">
@@ -282,7 +341,7 @@ export default function AdminDashboard() {
                     <div>
                       <p className="text-xs text-ink-soft">Average Platform Rating</p>
                       <div className="flex items-center gap-2 mt-1">
-                        <p className="text-3xl font-display text-ink">{stats.rating || 4.9}</p>
+                        <p className="text-3xl font-display text-ink">{stats.rating ?? 5.0}</p>
                         <div className="flex text-amber-dark">
                           {[...Array(5)].map((_, i) => (
                             <Star key={i} size={15} className="fill-amber-dark text-amber-dark" />
@@ -418,6 +477,7 @@ export default function AdminDashboard() {
                         <th className="py-3 px-3">Email</th>
                         <th className="py-3 px-3">Role</th>
                         <th className="py-3 px-3">Status</th>
+                        <th className="py-3 px-3 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -430,6 +490,15 @@ export default function AdminDashboard() {
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${u.is_active ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
                               {u.is_active ? "Active" : "Disabled"}
                             </span>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserActive(u.id, u.is_active)}
+                              className="px-3 py-1 rounded-full border border-border text-xs hover:bg-cream"
+                            >
+                              {u.is_active ? "Disable" : "Activate"}
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -479,6 +548,95 @@ export default function AdminDashboard() {
                     </tbody>
                   </table>
                 </div>
+              </section>
+            )}
+
+            {/* PRODUCTS TAB */}
+            {activeTab === "products" && (
+              <section className="bg-white border border-border rounded-3xl p-6 shadow-sm">
+                <h3 className="font-display text-xl mb-4">Marketplace Products</h3>
+                {productsList.length === 0 ? (
+                  <p className="text-sm text-ink-soft py-6 text-center">No products published yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-ink-soft uppercase tracking-wider">
+                          <th className="py-3 px-3">Craft</th>
+                          <th className="py-3 px-3">Creator</th>
+                          <th className="py-3 px-3">Price</th>
+                          <th className="py-3 px-3">Stock</th>
+                          <th className="py-3 px-3">Status</th>
+                          <th className="py-3 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {productsList.map((p) => (
+                          <tr key={p.id}>
+                            <td className="py-3 px-3 font-semibold text-ink">{p.name}</td>
+                            <td className="py-3 px-3 text-ink-soft">{p.creator_name || "Creator"}</td>
+                            <td className="py-3 px-3 font-semibold text-forest">₹{Number(p.price).toLocaleString("en-IN")}</td>
+                            <td className="py-3 px-3">{p.stock}</td>
+                            <td className="py-3 px-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${p.is_active ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
+                                {p.is_active ? "Published" : "Hidden"}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-right space-x-2">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleProductActive(p.id, p.is_active)}
+                                className="px-3 py-1 rounded-full border border-border text-xs hover:bg-cream"
+                              >
+                                {p.is_active ? "Hide" : "Publish"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProduct(p.id)}
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-red-200 text-red-600 text-xs hover:bg-red-50"
+                              >
+                                <Trash2 size={12} /> Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* REVIEWS TAB */}
+            {activeTab === "reviews" && (
+              <section className="bg-white border border-border rounded-3xl p-6 shadow-sm">
+                <h3 className="font-display text-xl mb-4">Customer Reviews Moderation</h3>
+                {reviewsList.length === 0 ? (
+                  <p className="text-sm text-ink-soft py-6 text-center">No customer reviews submitted yet.</p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {reviewsList.map((r) => (
+                      <div key={r.id} className="py-4 flex items-start justify-between gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-semibold text-ink">{r.customer?.name || r.customer?.username || "Customer"}</span>
+                            <span className="text-ink-soft">→ {r.creator?.name || r.creator?.username || "Creator"}</span>
+                            {r.product_title && <span className="text-forest font-medium">({r.product_title})</span>}
+                            <span className="text-amber-dark font-semibold">{r.rating}★</span>
+                          </div>
+                          <p className="text-sm text-ink-soft mt-1">{r.comment}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReview(r.id)}
+                          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-red-200 text-red-600 text-xs hover:bg-red-50"
+                        >
+                          <Trash2 size={12} /> Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 

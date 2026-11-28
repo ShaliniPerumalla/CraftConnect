@@ -47,3 +47,20 @@ class ComplaintTests(TestCase):
         self.assertEqual(complaint.status, "Resolved")
         self.assertEqual(complaint.resolved_by, self.admin)
         self.assertIsNotNone(complaint.resolved_at)
+
+    def test_only_admin_can_delete_complaint(self):
+        complaint = Complaint.objects.create(
+            user=self.user,
+            subject="Broken package",
+            description="Arrived torn.",
+            category="Delivery"
+        )
+        self.client.force_authenticate(user=self.user)
+        user_del = self.client.delete(f"/api/complaints/{complaint.ticket_id}/")
+        self.assertEqual(user_del.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Complaint.objects.count(), 1)
+
+        self.client.force_authenticate(user=self.admin)
+        admin_del = self.client.delete(f"/api/complaints/{complaint.ticket_id}/")
+        self.assertEqual(admin_del.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(Complaint.objects.count(), 0)

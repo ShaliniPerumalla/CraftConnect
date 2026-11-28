@@ -12,8 +12,10 @@ import { useEffect } from "react";
 // ======================================================
 
 import ProtectedRoute from "./routes/ProtectedRoute";
-import RoleRoute from "./routes/RoleRoute";
+import RoleRoute, { getRoleDashboardPath } from "./routes/RoleRoute";
 import ProfileRoute from "./routes/ProfileRoute";
+import { Navigate } from "react-router-dom";
+import useAuth from "./hooks/useAuth";
 
 // ======================================================
 // CONTEXT PROVIDERS
@@ -82,18 +84,27 @@ import EmailVerification from "./pages/EmailVerification";
 import Requirements from "./pages/Requirements";
 import Orders from "./pages/Orders";
 import OrderDetails from "./pages/OrderDetails";
+import CustomerDashboard from "./pages/CustomerDashboard";
 import CustomerProfile from "./pages/CustomerProfile";
 import Notifications from "./pages/Notifications";
 import Complaints from "./pages/Complaints";
 import AdminDashboard from "./pages/AdminDashboard";
 import AdminComplaints from "./pages/AdminComplaints";
-import Chat from "./pages/chat";
+import CustomerChat from "./pages/chat";
+import CreatorChat from "./pages/CreatorChat";
 
 // ======================================================
 // ERROR
 // ======================================================
 
 import NotFound from "./pages/NotFound";
+
+function DashboardRoute() {
+  const { user, isAuthenticated, loading } = useAuth();
+  if (loading) return null;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return <Navigate to={getRoleDashboardPath(user?.role)} replace />;
+}
 
 // ======================================================
 // SCROLL TO TOP
@@ -156,6 +167,7 @@ export default function App() {
                         <Route path="/forgot-password" element={<ForgotPassword />} />
                         <Route path="/reset-password" element={<ResetPassword />} />
                         <Route path="/reset-password/:token" element={<ResetPassword />} />
+                        <Route path="/verify-email" element={<EmailVerification />} />
                         <Route path="/verify-email/:token" element={<EmailVerification />} />
 
                         {/* ==================================================
@@ -168,25 +180,27 @@ export default function App() {
                               SHARED AUTHENTICATED
                           ------------------------------- */}
 
-                          <Route path="/requirements" element={<Requirements />} />
-                          <Route path="/wishlist" element={<Wishlist />} />
-                          <Route path="/cart" element={<Cart />} />
-                          <Route path="/checkout" element={<Checkout />} />
-                          <Route path="/order-success" element={<OrderSuccess />} />
-                          <Route path="/chat" element={<Chat />} />
                           <Route path="/notifications" element={<Notifications />} />
                           <Route path="/complaints" element={<Complaints />} />
                           <Route path="/orders/:id" element={<OrderDetails />} />
                           <Route path="/profile" element={<ProfileRoute />} />
-                          <Route path="/customer-profile" element={<CustomerProfile />} />
-                          <Route path="/creator/profile" element={<CreatorProfile />} />
+                          <Route path="/dashboard" element={<DashboardRoute />} />
 
                           {/* ==================================================
                               CUSTOMER ONLY ROUTES
                           ================================================== */}
 
                           <Route element={<RoleRoute allowedRoles={["customer"]} />}>
+                            <Route path="/customer/dashboard" element={<CustomerDashboard />} />
+                            <Route path="/customer/profile" element={<CustomerProfile />} />
+                            <Route path="/customer-profile" element={<CustomerProfile />} />
+                            <Route path="/requirements" element={<Requirements />} />
+                            <Route path="/wishlist" element={<Wishlist />} />
+                            <Route path="/cart" element={<Cart />} />
+                            <Route path="/checkout" element={<Checkout />} />
+                            <Route path="/order-success" element={<OrderSuccess />} />
                             <Route path="/orders" element={<Orders />} />
+                            <Route path="/chat" element={<CustomerChat />} />
                           </Route>
 
                           {/* ==================================================
@@ -194,6 +208,8 @@ export default function App() {
                           ================================================== */}
 
                           <Route element={<RoleRoute allowedRoles={["creator"]} />}>
+                            <Route path="/creator/dashboard" element={<CreatorDashboard />} />
+                            <Route path="/creator/profile" element={<CreatorProfile />} />
                             <Route path="/creator/home" element={<CreatorDashboard />} />
                             <Route path="/creator-dashboard" element={<CreatorDashboard />} />
                             <Route path="/creator/my-crafts" element={<MyCrafts />} />
@@ -203,6 +219,7 @@ export default function App() {
                             <Route path="/creator/add-craft" element={<AddCraft />} />
                             <Route path="/creator/edit-craft/:id" element={<EditCraft />} />
                             <Route path="/creator/orders" element={<CreatorOrders />} />
+                            <Route path="/creator/chat" element={<CreatorChat />} />
                           </Route>
 
                           {/* ==================================================

@@ -142,7 +142,7 @@ export default function Orders() {
                 {orders.map((order) => {
                   const price = Number(order.price ?? 0);
                   const quantity = Number(order.quantity ?? 1);
-                  const total = price * quantity;
+                  const total = Number(order.total ?? order.total_amount ?? price * quantity);
                   return (
                     <article
                       key={order.id}

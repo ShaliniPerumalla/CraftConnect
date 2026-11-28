@@ -19,6 +19,7 @@ export default function QuotationDetailModal({
   requirement,
   onClose,
   onSelect,
+  onDecline,
 }) {
   if (!quotation) return null;
 
@@ -227,7 +228,20 @@ export default function QuotationDetailModal({
               Close
             </button>
 
-            {status !== "Accepted" && onSelect && (
+            {status === "Pending" && onDecline && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDecline(quotation);
+                  onClose();
+                }}
+                className="px-5 py-2.5 rounded-full border border-rose-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 transition-colors"
+              >
+                Reject
+              </button>
+            )}
+
+            {status === "Pending" && onSelect && (
               <button
                 type="button"
                 onClick={() => {
@@ -237,7 +251,7 @@ export default function QuotationDetailModal({
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-forest text-white text-xs font-semibold shadow-md hover:bg-forest-dark transition-all"
               >
                 <Check size={14} />
-                Select & Commission
+                Accept & Commission
               </button>
             )}
           </div>

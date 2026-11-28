@@ -11,6 +11,13 @@ class Review(models.Model):
         blank=True,
         related_name='review'
     )
+    product = models.ForeignKey(
+        'marketplace.Product',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviews'
+    )
     customer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -32,7 +39,8 @@ class Review(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.rating}★ by {self.customer.email} for {self.creator.email} on Order {self.order.order_number}"
+        order_label = self.order.order_number if self.order else "Direct"
+        return f"{self.rating}★ by {self.customer.email} for {self.creator.email} on {order_label}"
 
     def update_creator_profile_rating(self):
         """Recalculate creator average rating and reviews count."""

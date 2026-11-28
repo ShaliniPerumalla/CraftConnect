@@ -8,10 +8,11 @@ from .serializers import ComplaintSerializer
 from orders.models import Order
 from notifications.services import create_notification
 from orders.views import is_admin_user
+from accounts.permissions import IsVerifiedUser
 
 class ComplaintListCreateView(generics.ListCreateAPIView):
     serializer_class = ComplaintSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def get_queryset(self):
         user = self.request.user
@@ -42,7 +43,10 @@ class ComplaintListCreateView(generics.ListCreateAPIView):
                 else:
                     order = Order.objects.get(order_number=order_id)
             except Order.DoesNotExist:
-                pass
+                order = None
+
+            if order and not is_admin_user(user) and order.customer != user and order.creator != user:
+                raise PermissionDenied("You can only file complaints for your own orders.")
 
         complaint = serializer.save(user=user, order=order)
 
@@ -56,9 +60,9 @@ class ComplaintListCreateView(generics.ListCreateAPIView):
         )
 
 
-class ComplaintDetailUpdateView(generics.RetrieveUpdateAPIView):
+class ComplaintDetailUpdateView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = ComplaintSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsVerifiedUser]
 
     def get_object(self):
         pk = self.kwargs.get('pk')
@@ -75,6 +79,11 @@ class ComplaintDetailUpdateView(generics.RetrieveUpdateAPIView):
             raise PermissionDenied("You do not have permission to view this complaint.")
 
         return complaint
+
+    def perform_destroy(self, instance):
+        if not is_admin_user(self.request.user):
+            raise PermissionDenied("Only administrative staff can delete complaint tickets.")
+        instance.delete()
 
     def perform_update(self, serializer):
         user = self.request.user

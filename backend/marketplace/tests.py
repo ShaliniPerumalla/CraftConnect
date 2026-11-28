@@ -395,11 +395,12 @@ class MarketplaceTests(TestCase):
         self.assertEqual(results[0]["name"], "Maren Holt")
 
     def test_image_upload_success(self):
+        self.client.force_authenticate(user=self.user_a)
         url = reverse("upload-image")
         image_file = create_test_image("test_craft.png")
         response = self.client.post(
             url,
-            {"image": image_file},
+            {"image": image_file, "folder": "products"},
             format="multipart",
         )
         self.assertEqual(
@@ -409,7 +410,55 @@ class MarketplaceTests(TestCase):
         self.assertIn("url", response.data)
         self.assertIn("public_id", response.data)
 
+    def test_large_image_upload_over_5mb_success(self):
+        self.client.force_authenticate(user=self.user_a)
+        url = reverse("upload-image")
+        # Create a valid >5MB PNG image (uncompressed noise so PNG exceeds 5MB)
+        import os
+        buf = io.BytesIO()
+        raw_bytes = os.urandom(2000 * 1000 * 3)
+        large_img = Image.frombytes("RGB", (2000, 1000), raw_bytes)
+        large_img.save(buf, format="PNG", compress_level=0)
+        buf.seek(0)
+        data = buf.read()
+        self.assertGreater(len(data), 5 * 1024 * 1024)
+        uploaded = SimpleUploadedFile("large_craft.png", data, content_type="image/png")
+
+        response = self.client.post(
+            url,
+            {"image": uploaded, "folder": "products"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn("url", response.data)
+
+        # Clean up local file created by test
+        self.client.post(
+            reverse("delete-image"),
+            {"public_id": response.data["public_id"]},
+            format="json",
+        )
+
+    def test_creator_can_create_product_with_multiple_images(self):
+        self.client.force_authenticate(user=self.user_a)
+        payload = {
+            "name": "Multi-Image Vase",
+            "description": "Hand-painted terracotta vase",
+            "price": "1250.00",
+            "stock": 4,
+            "category": "pottery",
+            "image_urls": [
+                "https://example.com/vase1.jpg",
+                "https://example.com/vase2.jpg",
+            ],
+        }
+        response = self.client.post(reverse("product-list"), payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(response.data["images"]), 2)
+        self.assertEqual(response.data["image"], "https://example.com/vase1.jpg")
+
     def test_image_upload_reject_invalid_type(self):
+        self.client.force_authenticate(user=self.user_a)
         url = reverse("upload-image")
         bad_file = SimpleUploadedFile(
             "script.py",
@@ -428,6 +477,7 @@ class MarketplaceTests(TestCase):
         self.assertIn("error", response.data)
 
     def test_image_upload_reject_empty(self):
+        self.client.force_authenticate(user=self.user_a)
         url = reverse("upload-image")
         response = self.client.post(url, {}, format="multipart")
         self.assertEqual(

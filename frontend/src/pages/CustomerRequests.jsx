@@ -142,16 +142,21 @@ export default function CustomerRequests() {
     setBiddingRequirement(req);
   };
 
-  const handleSubmitBid = (quoteData) => {
+  const handleSubmitBid = async (quoteData) => {
     try {
-      submitQuotation(quoteData);
+      await submitQuotation(quoteData);
+      const title = biddingRequirement?.title;
       setBiddingRequirement(null);
       showToast(
-        `Quotation of ₹${Number(quoteData.price).toLocaleString("en-IN")} submitted successfully for "${biddingRequirement?.title}"!`
+        `Quotation of ₹${Number(quoteData.price).toLocaleString("en-IN")} submitted successfully for "${title}"!`
       );
     } catch (err) {
-      console.error(err);
-      showToast("Could not submit quotation. Please try again.");
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.detail ||
+        "Could not submit quotation. Please check your input and try again.";
+      showToast(msg);
+      throw err;
     }
   };
 

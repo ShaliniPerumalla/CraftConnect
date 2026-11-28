@@ -3,7 +3,8 @@ import useAuth from "../hooks/useAuth";
 
 const menus = {
   customer: [
-    { label: "Dashboard", to: "/profile" },
+    { label: "Dashboard", to: "/customer/dashboard" },
+    { label: "My Profile", to: "/customer/profile" },
     { label: "Requirements", to: "/requirements" },
     { label: "Orders", to: "/orders" },
     { label: "Messages", to: "/chat" },
@@ -11,10 +12,11 @@ const menus = {
   ],
 
   creator: [
-    { label: "Dashboard", to: "/creator-dashboard" },
-    { label: "My Crafts", to: "/creator/crafts" },
+    { label: "Dashboard", to: "/creator/dashboard" },
+    { label: "My Profile", to: "/creator/profile" },
+    { label: "My Crafts", to: "/creator/my-crafts" },
     { label: "Orders", to: "/creator/orders" },
-    { label: "Messages", to: "/chat" },
+    { label: "Messages", to: "/creator/chat" },
   ],
 
   admin: [

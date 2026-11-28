@@ -22,6 +22,7 @@ class Requirement(models.Model):
     deadline = models.DateField()
     delivery_address = models.TextField(blank=True, null=True)
     reference_image = models.URLField(max_length=500, blank=True, null=True)
+    reference_images = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='open')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -41,3 +41,20 @@ class CommunicationAPITests(APITestCase):
         get_res = self.client.get(f'/api/communication/conversations/{self.conv.id}/messages/')
         self.assertEqual(get_res.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(get_res.data), 1)
+
+    def test_non_participant_cannot_access_or_send_messages(self):
+        outsider = User.objects.create_user(username='outsider_c', password='password123')
+        self.client.force_authenticate(user=outsider)
+
+        list_res = self.client.get(f'/api/communication/conversations/{self.conv.id}/messages/')
+        self.assertEqual(list_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        send_res = self.client.post(
+            f'/api/communication/conversations/{self.conv.id}/messages/',
+            {'body': 'Intrusion attempt'},
+            format='json',
+        )
+        self.assertEqual(send_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        read_res = self.client.post(f'/api/communication/conversations/{self.conv.id}/read/')
+        self.assertEqual(read_res.status_code, status.HTTP_403_FORBIDDEN)

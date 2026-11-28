@@ -5,7 +5,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from .permissions import IsPlatformAdmin
+from accounts.services import determine_user_role
 from marketplace.models import CreatorProfile, Product
+from marketplace.serializers import ProductSerializer
 from requirements_app.models import Requirement
 from quotations.models import Quotation
 from orders.models import Order
@@ -25,6 +27,8 @@ class PlatformStatisticsView(APIView):
     def get(self, request):
         total_users = User.objects.count()
         total_creators = CreatorProfile.objects.count()
+        total_products = Product.objects.count()
+        active_products = Product.objects.filter(is_active=True).count()
         total_orders = Order.objects.count()
         pending_orders = Order.objects.exclude(status__in=['delivered', 'cancelled']).count()
         completed_orders = Order.objects.filter(status='delivered').count()
@@ -44,6 +48,8 @@ class PlatformStatisticsView(APIView):
         return Response({
             "users": total_users,
             "creators": total_creators,
+            "products": total_products,
+            "active_products": active_products,
             "orders": total_orders,
             "pending_orders": pending_orders,
             "completed_orders": completed_orders,
@@ -61,10 +67,10 @@ class AdminUsersListView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        users = User.objects.all().order_by('-date_joined')
+        users = User.objects.all().select_related('account_state', 'creator_profile').order_by('-date_joined')
         data = []
         for u in users:
-            role = 'creator' if (hasattr(u, 'creator_profile') or getattr(u, 'is_creator', False)) else ('admin' if (u.is_staff or u.is_superuser) else 'customer')
+            role = determine_user_role(u)
             data.append({
                 "id": u.id,
                 "username": u.username,
@@ -80,11 +86,13 @@ class AdminUsersListView(APIView):
         try:
             user = User.objects.get(pk=pk)
             if 'is_active' in request.data:
+                if user == request.user and not bool(request.data['is_active']):
+                    return Response({"error": "You cannot deactivate your own admin account."}, status=status.HTTP_400_BAD_REQUEST)
                 user.is_active = bool(request.data['is_active'])
             if 'is_staff' in request.data:
                 user.is_staff = bool(request.data['is_staff'])
             user.save()
-            return Response({"message": "User updated successfully."}, status=status.HTTP_200_OK)
+            return Response({"message": "User updated successfully.", "is_active": user.is_active}, status=status.HTTP_200_OK)
         except User.DoesNotExist:
             return Response({"error": "User not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -147,10 +155,40 @@ class AdminComplaintsListView(generics.ListAPIView):
 class AdminReviewsListView(generics.ListAPIView):
     serializer_class = ReviewSerializer
     permission_classes = [IsPlatformAdmin]
-    queryset = Review.objects.all().select_related('customer', 'creator', 'order')
+    queryset = Review.objects.all().select_related('customer', 'creator', 'order', 'product')
 
 
 class AdminReviewDeleteView(generics.DestroyAPIView):
     serializer_class = ReviewSerializer
     permission_classes = [IsPlatformAdmin]
     queryset = Review.objects.all()
+
+
+class AdminProductsListView(generics.ListAPIView):
+    serializer_class = ProductSerializer
+    permission_classes = [IsPlatformAdmin]
+
+    def get_queryset(self):
+        return Product.objects.all().select_related('creator', 'category').prefetch_related('images').order_by('-created_at')
+
+
+class AdminProductDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def patch(self, request, pk):
+        try:
+            product = Product.objects.get(pk=pk)
+            if 'is_active' in request.data:
+                product.is_active = bool(request.data['is_active'])
+                product.save(update_fields=['is_active', 'updated_at'])
+            return Response(ProductSerializer(product, context={'request': request}).data, status=status.HTTP_200_OK)
+        except Product.DoesNotExist:
+            return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    def delete(self, request, pk):
+        try:
+            product = Product.objects.get(pk=pk)
+            product.delete()
+            return Response({"message": "Product removed by administrator."}, status=status.HTTP_200_OK)
+        except Product.DoesNotExist:
+            return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)

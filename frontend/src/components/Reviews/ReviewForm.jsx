@@ -6,11 +6,12 @@ import useAuth from "../../hooks/useAuth";
 export default function ReviewForm({
   creatorId: initialCreatorId = "",
   creatorName: initialCreatorName = "",
+  productId = null,
   creators = [],
   orders = [],
   onReviewSubmitted,
 }) {
-  const { addReview, reviews } = useReviews();
+  const { addReview, reviews, allReviews } = useReviews();
   const { user } = useAuth();
 
   const [selectedCreatorId, setSelectedCreatorId] = useState(
@@ -33,9 +34,17 @@ export default function ReviewForm({
     return "selected creator";
   }, [initialCreatorName, initialCreatorId, selectedCreatorId, creators]);
 
-  // Check if current user has already reviewed this creator
+  // Check if current user has already reviewed this creator/product
   const alreadyReviewed = useMemo(() => {
     if (!selectedCreatorId || !reviews) return false;
+    if (productId && Array.isArray(allReviews)) {
+      return allReviews.some(
+        (r) =>
+          String(r.productId) === String(productId) &&
+          ((user?.id && (r.customerId === user.id || r.customer?.id === user.id)) ||
+            (user?.username && (r.customerUsername === user.username || r.customerName === user.username)))
+      );
+    }
     const creatorReviews = reviews[selectedCreatorId] || reviews[String(selectedCreatorId)] || [];
     return creatorReviews.some(
       (r) =>
@@ -43,7 +52,7 @@ export default function ReviewForm({
         (user?.username && (r.customerUsername === user.username || r.customerName === user.username)) ||
         r.customerName === "You"
     );
-  }, [selectedCreatorId, reviews, user]);
+  }, [selectedCreatorId, productId, allReviews, reviews, user]);
 
   // ======================================================
   // SUBMIT REVIEW
@@ -58,7 +67,7 @@ export default function ReviewForm({
     }
 
     if (alreadyReviewed) {
-      setError(`You have already reviewed ${effectiveCreatorName}.`);
+      setError(`You have already reviewed ${productId ? "this craft" : effectiveCreatorName}.`);
       return;
     }
 
@@ -76,6 +85,7 @@ export default function ReviewForm({
     try {
       const success = await addReview({
         creatorId: selectedCreatorId,
+        productId,
         customerName: user?.name || user?.username || "You",
         rating,
         review: review.trim(),

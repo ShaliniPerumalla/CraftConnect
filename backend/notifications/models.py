@@ -3,11 +3,15 @@ from django.conf import settings
 
 class Notification(models.Model):
     TYPE_CHOICES = (
+        ('requirement', 'New Requirement'),
         ('quotation', 'New Quotation'),
         ('quotation_accepted', 'Quotation Accepted'),
         ('quotation_rejected', 'Quotation Rejected'),
         ('order_created', 'Order Created'),
         ('order_status', 'Order Status Updated'),
+        ('production_update', 'Production Update'),
+        ('payment_completed', 'Payment Completed'),
+        ('payment_failed', 'Payment Failed'),
         ('design_uploaded', 'Design Uploaded'),
         ('design_approved', 'Design Approved'),
         ('design_rejected', 'Design Rejected'),
@@ -31,6 +35,8 @@ class Notification(models.Model):
     title = models.CharField(max_length=255)
     message = models.TextField()
     link = models.CharField(max_length=255, blank=True, null=True)
+    related_order_id = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    related_requirement_id = models.PositiveIntegerField(null=True, blank=True, db_index=True)
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

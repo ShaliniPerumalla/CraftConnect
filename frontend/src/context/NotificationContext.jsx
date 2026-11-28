@@ -11,10 +11,11 @@ import {
   markNotificationRead as apiMarkNotificationRead,
   markAllNotificationsRead as apiMarkAllNotificationsRead,
   deleteNotification as apiDeleteNotification,
+  clearAllNotifications as apiClearAllNotifications,
 } from "../services/member4Service";
+import useAuth from "../hooks/useAuth";
 
 const NotificationContext = createContext(null);
-const STORAGE_KEY = "craftconnect_notifications";
 
 function formatTime(timestamp) {
   if (!timestamp) return "Just now";
@@ -48,51 +49,38 @@ function normalizeNotification(item) {
 }
 
 export function NotificationProvider({ children }) {
-  const [notifications, setNotifications] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(normalizeNotification);
-        }
-      }
-    } catch (e) {
-      console.warn("Could not load cached notifications:", e);
-    }
-    return [];
-  });
-
+  const { isAuthenticated } = useAuth() || {};
+  const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
 
   // Load from backend
   const loadNotifications = useCallback(async () => {
+    if (!isAuthenticated) {
+      setNotifications([]);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiFetchNotifications();
       if (Array.isArray(data)) {
-        const normalized = data.map(normalizeNotification);
-        setNotifications(normalized);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        setNotifications(data.map(normalizeNotification));
       }
     } catch (err) {
-      console.warn("apiFetchNotifications failed, using local notifications:", err);
+      console.warn("apiFetchNotifications failed:", err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications));
-    } catch (e) {
-      console.error("Could not cache notifications:", e);
-    }
-  }, [notifications]);
+    if (!isAuthenticated) return;
+    const interval = setInterval(loadNotifications, 20000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, loadNotifications]);
 
   const unreadCount = useMemo(() => {
     return notifications.filter((n) => !n.read).length;
@@ -156,8 +144,13 @@ export function NotificationProvider({ children }) {
     }
   }
 
-  function clearNotifications() {
+  async function clearNotifications() {
     setNotifications([]);
+    try {
+      await apiClearAllNotifications();
+    } catch (err) {
+      console.warn("apiClearAllNotifications failed:", err);
+    }
   }
 
   function resetNotifications() {

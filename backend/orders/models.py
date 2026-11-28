@@ -24,6 +24,34 @@ class Order(models.Model):
         ('revision_requested', 'Revision Requested'),
     )
 
+    PRODUCTION_STAGE_CHOICES = (
+        ('order_confirmed', 'Order Confirmed'),
+        ('materials_purchased', 'Materials Purchased'),
+        ('production_started', 'Production Started'),
+        ('production_in_progress', 'Production in Progress'),
+        ('almost_completed', 'Craft Almost Completed'),
+        ('quality_checking', 'Quality Checking'),
+        ('craft_completed', 'Craft Completed'),
+        ('packed', 'Packed'),
+        ('shipped', 'Shipped'),
+        ('out_for_delivery', 'Out for Delivery'),
+        ('delivered', 'Delivered'),
+    )
+
+    STAGE_TO_ORDER_STATUS = {
+        'order_confirmed': 'pending',
+        'materials_purchased': 'production',
+        'production_started': 'production',
+        'production_in_progress': 'production',
+        'almost_completed': 'production',
+        'quality_checking': 'production',
+        'craft_completed': 'ready_for_delivery',
+        'packed': 'ready_for_delivery',
+        'shipped': 'shipped',
+        'out_for_delivery': 'shipped',
+        'delivered': 'delivered',
+    }
+
     order_number = models.CharField(max_length=50, unique=True, editable=False)
     customer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -81,6 +109,14 @@ class Order(models.Model):
     )
     customer_design_feedback = models.TextField(blank=True, default='')
     production_notes = models.TextField(blank=True, default='')
+    production_stage = models.CharField(
+        max_length=40,
+        choices=PRODUCTION_STAGE_CHOICES,
+        default='order_confirmed',
+        db_index=True,
+    )
+    estimated_completion_date = models.DateField(null=True, blank=True)
+    expected_dispatch_date = models.DateField(null=True, blank=True)
 
     # Cancellation info
     cancellation_reason = models.TextField(blank=True, default='')
@@ -133,6 +169,13 @@ class OrderItem(models.Model):
         on_delete=models.CASCADE,
         related_name='items'
     )
+    product = models.ForeignKey(
+        'marketplace.Product',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='order_items'
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     quantity = models.PositiveIntegerField(default=1)
@@ -165,3 +208,39 @@ class OrderStatusHistory(models.Model):
 
     def __str__(self):
         return f"{self.order.order_number}: {self.from_status} -> {self.to_status} at {self.created_at}"
+
+
+class ProductionUpdate(models.Model):
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.CASCADE,
+        related_name='production_updates',
+    )
+    stage = models.CharField(
+        max_length=40,
+        choices=Order.PRODUCTION_STAGE_CHOICES,
+        db_index=True,
+    )
+    description = models.TextField(blank=True)
+    progress_images = models.JSONField(default=list, blank=True)
+    estimated_completion_date = models.DateField(null=True, blank=True)
+    expected_dispatch_date = models.DateField(null=True, blank=True)
+    courier_name = models.CharField(max_length=100, blank=True, default='')
+    tracking_number = models.CharField(max_length=100, blank=True, default='')
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='production_updates_logged',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        indexes = [
+            models.Index(fields=['order', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.order.order_number} - {self.stage} ({self.created_at})"

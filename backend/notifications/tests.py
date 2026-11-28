@@ -38,3 +38,8 @@ class NotificationTests(TestCase):
         # Mark all read
         all_read_resp = self.client.post("/api/notifications/mark-all-read/")
         self.assertEqual(all_read_resp.status_code, status.HTTP_200_OK)
+
+        # Clear all
+        clear_resp = self.client.delete("/api/notifications/clear-all/")
+        self.assertEqual(clear_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(Notification.objects.count(), 0)

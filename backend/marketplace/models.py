@@ -133,3 +133,51 @@ class ProductImage(models.Model):
 
     def __str__(self):
         return f"Image for {self.product.name} ({self.id})"
+
+
+class CartItem(models.Model):
+    """Persistent per-user shopping cart item."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="cart_items",
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="in_carts",
+    )
+    quantity = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("user", "product")
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.user.username}: {self.quantity}x {self.product.name}"
+
+
+class WishlistItem(models.Model):
+    """Persistent per-user wishlist item."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="wishlist_items",
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="wishlisted_by",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "product")
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user.username} likes {self.product.name}"

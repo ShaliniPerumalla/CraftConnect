@@ -1,18 +1,18 @@
+import { Navigate } from "react-router-dom";
 import useAuth from "../hooks/useAuth";
-import CustomerProfile from "../pages/CustomerProfile";
-import CreatorProfile from "../pages/CreatorProfile";
 import Loader from "../components/Loader";
+import { getRoleProfilePath } from "./RoleRoute";
 
 export default function ProfileRoute() {
-  const { user, loading } = useAuth();
+  const { user, isAuthenticated, loading } = useAuth();
 
   if (loading) {
     return <Loader text="Loading profile..." />;
   }
 
-  if (user?.role === "creator") {
-    return <CreatorProfile />;
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
   }
 
-  return <CustomerProfile />;
+  return <Navigate to={getRoleProfilePath(user?.role)} replace />;
 }

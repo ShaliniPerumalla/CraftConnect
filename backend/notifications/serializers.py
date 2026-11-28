@@ -14,6 +14,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             'title',
             'message',
             'link',
+            'related_order_id',
+            'related_requirement_id',
             'is_read',
             'created_at',
         ]

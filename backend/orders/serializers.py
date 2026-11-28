@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Order, OrderItem, OrderStatusHistory
+from .models import Order, OrderItem, OrderStatusHistory, ProductionUpdate
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -18,7 +18,7 @@ class OrderUserSerializer(serializers.ModelSerializer):
 class OrderItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
-        fields = ['id', 'title', 'description', 'quantity', 'price', 'image_url']
+        fields = ['id', 'product', 'title', 'description', 'quantity', 'price', 'image_url']
 
 class OrderStatusHistorySerializer(serializers.ModelSerializer):
     changed_by_name = serializers.SerializerMethodField()
@@ -33,11 +33,43 @@ class OrderStatusHistorySerializer(serializers.ModelSerializer):
             return name or obj.changed_by.username
         return "System"
 
+class ProductionUpdateSerializer(serializers.ModelSerializer):
+    stage_label = serializers.CharField(source='get_stage_display', read_only=True)
+    updated_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductionUpdate
+        fields = [
+            'id',
+            'order',
+            'stage',
+            'stage_label',
+            'description',
+            'progress_images',
+            'estimated_completion_date',
+            'expected_dispatch_date',
+            'courier_name',
+            'tracking_number',
+            'updated_by',
+            'updated_by_name',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'order', 'updated_by', 'updated_by_name', 'created_at']
+
+    def get_updated_by_name(self, obj):
+        if obj.updated_by:
+            name = f"{obj.updated_by.first_name} {obj.updated_by.last_name}".strip()
+            return name or obj.updated_by.username
+        return "Creator"
+
+
 class OrderSerializer(serializers.ModelSerializer):
     customer = OrderUserSerializer(read_only=True)
     creator = OrderUserSerializer(read_only=True)
     items = OrderItemSerializer(many=True, read_only=True)
     status_history = OrderStatusHistorySerializer(many=True, read_only=True)
+    production_updates = ProductionUpdateSerializer(many=True, read_only=True)
+    production_stage_label = serializers.CharField(source='get_production_stage_display', read_only=True)
     review = serializers.SerializerMethodField()
 
     class Meta:
@@ -50,6 +82,8 @@ class OrderSerializer(serializers.ModelSerializer):
             'quotation',
             'requirement',
             'status',
+            'production_stage',
+            'production_stage_label',
             'total_amount',
             'delivery_fee',
             'payment_status',
@@ -60,6 +94,8 @@ class OrderSerializer(serializers.ModelSerializer):
             'shipping_state',
             'shipping_pincode',
             'estimated_delivery_date',
+            'estimated_completion_date',
+            'expected_dispatch_date',
             'courier_name',
             'tracking_number',
             'design_file_url',
@@ -76,6 +112,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'completed_at',
             'items',
             'status_history',
+            'production_updates',
             'review',
         ]
         read_only_fields = [
@@ -88,6 +125,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'completed_at',
             'items',
             'status_history',
+            'production_updates',
             'review',
         ]
 

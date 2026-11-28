@@ -2,11 +2,15 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useComplaints } from "../context/ComplaintContext";
+import { useOrders } from "../context/OrdersContext";
+import Navbar from "../components/Navbar";
 
 import {
   MessageSquareWarning,
   Plus,
   X,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 
 import ComplaintCard from "../components/Complaints/ComplaintCard";
@@ -23,8 +27,10 @@ const issueTypes = [
 export default function Complaints() {
   const {
     complaints,
+    loading,
     addComplaint,
   } = useComplaints();
+  const { orders } = useOrders();
 
   // Read order information from the URL.
   //
@@ -44,9 +50,13 @@ export default function Complaints() {
     issueType: "",
     description: "",
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
   function handleChange(event) {
     const { name, value } = event.target;
+    setErrorMsg("");
 
     setForm((current) => ({
       ...current,
@@ -54,38 +64,65 @@ export default function Complaints() {
     }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
 
-    if (
-      !form.orderId.trim() ||
-      !form.issueType ||
-      !form.description.trim()
-    ) {
+    if (!form.issueType || !form.description.trim()) {
+      setErrorMsg("Please select an issue type and describe your issue.");
       return;
     }
 
-    addComplaint({
-      orderId: form.orderId.trim(),
-      subject: form.issueType,
-      description: form.description.trim(),
-      category: form.issueType,
-      priority: "Medium",
-    });
+    setSubmitting(true);
+    try {
+      await addComplaint({
+        orderId: form.orderId.trim(),
+        subject: form.issueType,
+        description: form.description.trim(),
+        category: form.issueType,
+        priority: "Medium",
+      });
 
-    setForm({
-      orderId: "",
-      issueType: "",
-      description: "",
-    });
+      setForm({
+        orderId: "",
+        issueType: "",
+        description: "",
+      });
 
-    setShowForm(false);
+      setSuccessMsg("Complaint ticket submitted and saved. Our admin team will review it.");
+      setShowForm(false);
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error ||
+        err?.response?.data?.detail ||
+        "Failed to submit complaint. Please try again.";
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-10 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-background">
+      <Navbar />
+      <main className="px-4 py-10 sm:px-6 lg:px-8">
 
       <div className="mx-auto max-w-5xl">
+
+        {successMsg && (
+          <div className="mb-6 flex items-center gap-2 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+            <CheckCircle2 size={16} />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && !showForm && (
+          <div className="mb-6 flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <AlertCircle size={16} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* PAGE HEADER */}
 
@@ -228,6 +265,13 @@ export default function Complaints() {
               className="space-y-5"
             >
 
+              {errorMsg && (
+                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  <AlertCircle size={16} />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
               {/* ORDER ID */}
 
               <div>
@@ -242,33 +286,50 @@ export default function Complaints() {
                     text-ink
                   "
                 >
-                  Order ID
+                  Related Order (optional)
                 </label>
 
-                <input
-                  id="orderId"
-                  name="orderId"
-                  type="text"
-                  value={form.orderId}
-                  onChange={handleChange}
-                  placeholder="Example: CC-1001"
-                  className="
-                    w-full
-                    rounded-xl
-                    border
-                    border-border
-                    bg-background
-                    px-4
-                    py-3
-                    text-sm
-                    text-ink
-                    outline-none
-                    transition
-                    focus:border-forest
-                    focus:ring-2
-                    focus:ring-forest/10
-                  "
-                />
+                {Array.isArray(orders) && orders.length > 0 && !orderIdFromUrl ? (
+                  <select
+                    id="orderId"
+                    name="orderId"
+                    value={form.orderId}
+                    onChange={handleChange}
+                    className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-ink outline-none transition focus:border-forest focus:ring-2 focus:ring-forest/10"
+                  >
+                    <option value="">General issue (no specific order)</option>
+                    {orders.map((ord) => (
+                      <option key={ord.id} value={ord.orderNumber || ord.id}>
+                        #{ord.orderNumber || ord.id} — {ord.craftName} (₹{ord.total || ord.price})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="orderId"
+                    name="orderId"
+                    type="text"
+                    value={form.orderId}
+                    onChange={handleChange}
+                    placeholder="Example: CC-1001 (optional)"
+                    className="
+                      w-full
+                      rounded-xl
+                      border
+                      border-border
+                      bg-background
+                      px-4
+                      py-3
+                      text-sm
+                      text-ink
+                      outline-none
+                      transition
+                      focus:border-forest
+                      focus:ring-2
+                      focus:ring-forest/10
+                    "
+                  />
+                )}
 
                 {orderIdFromUrl && (
                   <p className="mt-2 text-xs text-forest">
@@ -390,6 +451,7 @@ export default function Complaints() {
 
               <button
                 type="submit"
+                disabled={submitting}
                 className="
                   inline-flex
                   items-center
@@ -404,9 +466,10 @@ export default function Complaints() {
                   transition-all
                   hover:-translate-y-0.5
                   hover:shadow-lg
+                  disabled:opacity-50
                 "
               >
-                Submit complaint
+                {submitting ? "Submitting..." : "Submit complaint"}
               </button>
 
             </form>
@@ -487,5 +550,6 @@ export default function Complaints() {
       </div>
 
     </main>
+    </div>
   );
 }

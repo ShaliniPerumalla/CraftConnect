@@ -44,14 +44,13 @@ export default function CreatorOrders() {
   // ======================================================
   const creatorOrders = useMemo(() => {
     if (!orders || orders.length === 0) return [];
+    if (!user) return [];
     return orders.filter((order) => {
-      if (!user) return true;
       if (user.role === "creator") {
         return (
-          order.creatorId === user.id ||
+          Number(order.creatorId) === Number(user.id) ||
           order.creator === user.name ||
-          order.creator === user.username ||
-          true // in dev demo show all assigned orders
+          order.creator === user.username
         );
       }
       return true;
@@ -272,8 +271,16 @@ export default function CreatorOrders() {
                     >
                       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
                         <div className="flex items-start gap-4">
-                          <div className="w-12 h-12 rounded-2xl bg-cream flex items-center justify-center shrink-0 border border-border">
-                            <Package size={22} className="text-amber-dark" />
+                          <div className="w-14 h-14 rounded-2xl bg-cream flex items-center justify-center shrink-0 border border-border overflow-hidden">
+                            {order.image ? (
+                              <img
+                                src={order.image}
+                                alt={order.craftName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package size={22} className="text-amber-dark" />
+                            )}
                           </div>
 
                           <div>
