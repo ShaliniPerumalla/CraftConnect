@@ -1,3 +1,6 @@
 from django.contrib import admin
+from .models import CustomerProfile, EmailOTP, UserAccountState
 
-# Register your models here.
+admin.site.register(CustomerProfile)
+admin.site.register(UserAccountState)
+admin.site.register(EmailOTP)

@@ -31,14 +31,42 @@ export default function Notifications() {
 
     case "orders":
       return notifications.filter((notification) =>
-        ["quotation", "production", "delivery", "delivered"].includes(
-          notification.type
-        )
+        [
+          "order",
+          "order_created",
+          "order_status",
+          "production_update",
+          "payment_completed",
+          "payment_failed",
+          "order_completed",
+          "quotation",
+          "quotation_accepted",
+          "quotation_rejected",
+          "requirement",
+          "production",
+          "delivery",
+          "delivered",
+        ].includes(notification.type)
       );
 
     case "designs":
+      return notifications.filter((notification) =>
+        [
+          "design",
+          "design_uploaded",
+          "design_approved",
+          "design_rejected",
+        ].includes(notification.type)
+      );
+
+    case "messages":
       return notifications.filter(
-        (notification) => notification.type === "design"
+        (notification) => notification.type === "message"
+      );
+
+    case "support":
+      return notifications.filter((notification) =>
+        ["complaint_update", "review", "general"].includes(notification.type)
       );
 
     case "all":
@@ -61,11 +89,19 @@ export default function Notifications() {
   },
   {
     id: "orders",
-    label: "Orders",
+    label: "Orders & Quotes",
   },
   {
     id: "designs",
     label: "Designs",
+  },
+  {
+    id: "messages",
+    label: "Messages",
+  },
+  {
+    id: "support",
+    label: "Support & Reviews",
   },
 ];
 

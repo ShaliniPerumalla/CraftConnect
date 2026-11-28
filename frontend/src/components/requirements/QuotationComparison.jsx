@@ -22,7 +22,9 @@ export default function QuotationComparison({
   requirement,
   quotations = [],
   onSelectQuotation,
+  onDeclineQuotation,
   onViewQuotation,
+  onChatCreator,
   onClose,
 }) {
   const [selectedQuoteForConfirm, setSelectedQuoteForConfirm] = useState(null);
@@ -37,7 +39,7 @@ export default function QuotationComparison({
           Waiting for Quotations
         </h3>
         <p className="text-xs text-ink-soft max-w-md mx-auto mt-2">
-          Your custom requirement #{requirement?.id} is live! Creators are reviewing your design specifications and will submit tailored quotations shortly.
+          Your custom order for "{requirement?.title || "Custom Craft"}" is live! Creators are reviewing your design specifications and will submit tailored quotations shortly.
         </p>
       </div>
     );
@@ -85,7 +87,7 @@ export default function QuotationComparison({
             Customer Quotation Comparison
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-ink">
-            Compare Quotations for #{requirement?.id}
+            Compare Quotations for {requirement?.title || "Custom Craft"}
           </h2>
           <p className="text-xs sm:text-sm text-ink-soft mt-1">
             {requirement?.title} • Target Budget: ₹
@@ -214,22 +216,44 @@ export default function QuotationComparison({
                         <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-forest text-white text-xs font-semibold">
                           <Check size={12} /> Commissioned
                         </span>
+                      ) : q.status === "Declined" ? (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-semibold">
+                          Declined
+                        </span>
                       ) : (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onViewQuotation && onViewQuotation(q)}
-                            className="px-3 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
+                            className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
                           >
-                            [View]
+                            View
                           </button>
+                          {onChatCreator && (
+                            <button
+                              type="button"
+                              onClick={() => onChatCreator(q)}
+                              className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-ink text-xs font-medium hover:bg-cream"
+                            >
+                              Chat
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleSelectClick(q)}
-                            className="px-3 py-1.5 rounded-lg bg-ink text-cream hover:bg-forest text-xs font-semibold shadow-2xs"
+                            className="px-2.5 py-1.5 rounded-lg bg-ink text-cream hover:bg-forest text-xs font-semibold shadow-2xs"
                           >
-                            [Select]
+                            Accept
                           </button>
+                          {onDeclineQuotation && (
+                            <button
+                              type="button"
+                              onClick={() => onDeclineQuotation(q.id)}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium"
+                            >
+                              Reject
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -261,7 +285,7 @@ export default function QuotationComparison({
               Commission This Artisan?
             </h3>
             <p className="text-xs text-ink-soft mt-1">
-              You are selecting {selectedQuoteForConfirm.creator?.name}'s quotation for #{requirement?.id}.
+              You are selecting {selectedQuoteForConfirm.creator?.name}'s quotation for "{requirement?.title || "Custom Craft"}".
             </p>
 
             <div className="bg-cream/60 rounded-2xl p-4 my-5 border border-border text-xs space-y-2">

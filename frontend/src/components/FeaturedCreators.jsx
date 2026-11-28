@@ -65,10 +65,13 @@ export default function FeaturedCreators() {
               "
             >
 
-              <div className="relative h-24 overflow-hidden bg-gray-100">
+              <div className="relative h-24 overflow-hidden bg-cream-dark">
                 <img
-                  src={creator.cover}
-                  alt=""
+                  src={
+                    creator.cover ||
+                    "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1200&q=80"
+                  }
+                  alt={creator.name}
                   className="
                     w-full
                     h-full
@@ -78,7 +81,8 @@ export default function FeaturedCreators() {
                     duration-500
                   "
                   onError={(event) => {
-                    event.currentTarget.style.display = "none";
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = "/botanical-wall-art.jpg";
                   }}
                 />
               </div>
@@ -86,7 +90,10 @@ export default function FeaturedCreators() {
               <div className="px-5 pb-5">
 
                 <img
-                  src={creator.avatar}
+                  src={
+                    creator.avatar ||
+                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
+                  }
                   alt={creator.name}
                   className="
                     relative
@@ -102,7 +109,8 @@ export default function FeaturedCreators() {
                     shadow-sm
                   "
                   onError={(event) => {
-                    event.currentTarget.style.display = "none";
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = "/botanical-wall-art.jpg";
                   }}
                 />
 

@@ -51,56 +51,78 @@ export default function Navbar() {
      ROLE-BASED NAVIGATION
   ====================================================== */
 
-  const navItems = [
-    {
-      label: "Home",
-      path: "/",
-    },
-    {
-      label: "Explore",
-      path: "/explore",
-    },
-    {
-      label: "Categories",
-      path: "/categories",
-    },
-    {
-      label: "Creators",
-      path: "/creators",
-    },
-  ];
-
-  if (isAuthenticated && user?.role === "customer") {
-    navItems.push(
-      {
-        label: "Custom Order",
-        path: "/requirements",
-      },
-      {
-        label: "Orders",
-        path: "/orders",
-      }
-    );
-  }
+  let navItems = [];
 
   if (isAuthenticated && user?.role === "creator") {
-    navItems.push(
+    navItems = [
+      {
+        label: "Dashboard",
+        path: "/creator/dashboard",
+      },
       {
         label: "My Crafts",
-        path: "/creator/crafts",
+        path: "/creator/my-crafts",
+      },
+      {
+        label: "Customer Requests",
+        path: "/creator/requests",
+      },
+      {
+        label: "My Bids",
+        path: "/creator/my-bids",
       },
       {
         label: "Orders",
         path: "/creator/orders",
-      }
-    );
-  }
+      },
+      {
+        label: "Chat",
+        path: "/creator/chat",
+      },
+    ];
+  } else {
+    navItems = [
+      {
+        label: "Home",
+        path: "/",
+      },
+      {
+        label: "Explore",
+        path: "/explore",
+      },
+      {
+        label: "Categories",
+        path: "/categories",
+      },
+      {
+        label: "Creators",
+        path: "/creators",
+      },
+    ];
 
-  if (isAuthenticated && user?.role === "admin") {
-    navItems.push({
-      label: "Admin",
-      path: "/admin",
-    });
+    if (isAuthenticated && user?.role === "customer") {
+      navItems.push(
+        {
+          label: "Requirements",
+          path: "/requirements",
+        },
+        {
+          label: "Orders",
+          path: "/orders",
+        },
+        {
+          label: "Chat",
+          path: "/chat",
+        }
+      );
+    }
+
+    if (isAuthenticated && user?.role === "admin") {
+      navItems.push({
+        label: "Admin",
+        path: "/admin",
+      });
+    }
   }
 
   /* ======================================================
@@ -120,14 +142,26 @@ export default function Navbar() {
 
   function getDashboardPath() {
     if (user?.role === "creator") {
-      return "/creator-dashboard";
+      return "/creator/dashboard";
     }
 
     if (user?.role === "admin") {
       return "/admin";
     }
 
-    return "/profile";
+    return "/customer/dashboard";
+  }
+
+  function getProfilePath() {
+    if (user?.role === "creator") {
+      return "/creator/profile";
+    }
+
+    if (user?.role === "admin") {
+      return "/admin";
+    }
+
+    return "/customer/profile";
   }
 
   return (
@@ -169,7 +203,7 @@ export default function Navbar() {
           ====================================================== */}
 
           <Link
-            to="/"
+            to={user?.role === "creator" ? "/creator/dashboard" : "/"}
             onClick={closeMobileMenu}
             className="
               font-display
@@ -236,7 +270,9 @@ export default function Navbar() {
               <>
                 <NotificationBell />
 
-                {/* Wishlist */}
+                {/* Wishlist (Customers only) */}
+                {user?.role !== "creator" && (
+                  <>
                 <Link
                   to="/wishlist"
                   className="
@@ -336,6 +372,8 @@ export default function Navbar() {
                     </span>
                   )}
                 </Link>
+                  </>
+                )}
 
                 {/* Profile dropdown */}
                 <div className="relative">
@@ -366,9 +404,19 @@ export default function Navbar() {
                         flex
                         items-center
                         justify-center
+                        overflow-hidden
+                        border border-border
                       "
                     >
-                      <UserRound size={18} />
+                      {user?.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt={user?.name || "Profile"}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <UserRound size={18} />
+                      )}
                     </span>
 
                     <span className="text-sm font-medium text-ink max-w-[100px] truncate">
@@ -433,7 +481,7 @@ export default function Navbar() {
                       </Link>
 
                       <Link
-                        to="/profile"
+                        to={getProfilePath()}
                         onClick={() => setProfileOpen(false)}
                         className="
                           flex
@@ -544,6 +592,8 @@ export default function Navbar() {
               <>
                 <NotificationBell />
 
+                {user?.role !== "creator" && (
+                  <>
                 <Link
                   to="/wishlist"
                   onClick={closeMobileMenu}
@@ -634,6 +684,8 @@ export default function Navbar() {
                     </span>
                   )}
                 </Link>
+                  </>
+                )}
               </>
             )}
 
@@ -705,6 +757,27 @@ export default function Navbar() {
 
               {isAuthenticated ? (
                 <>
+                  {/* Dashboard */}
+                  <Link
+                    to={getDashboardPath()}
+                    onClick={closeMobileMenu}
+                    className="
+                      flex
+                      items-center
+                      gap-3
+                      px-4
+                      py-3
+                      rounded-xl
+                      text-sm
+                      text-ink-soft
+                      hover:bg-white
+                      hover:text-ink
+                    "
+                  >
+                    <LayoutDashboard size={17} />
+                    Dashboard
+                  </Link>
+
                   {/* Notifications */}
                   <Link
                     to="/notifications"
@@ -728,7 +801,7 @@ export default function Navbar() {
 
                   {/* Profile */}
                   <Link
-                    to="/profile"
+                    to={getProfilePath()}
                     onClick={closeMobileMenu}
                     className="
                       flex

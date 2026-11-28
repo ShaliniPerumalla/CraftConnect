@@ -1,167 +1,103 @@
-
-// src/context/WishlistContext.jsx
-
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
 } from "react";
+import useAuth from "../hooks/useAuth";
+import {
+  fetchWishlist,
+  removeWishlistItem,
+  toggleWishlistItem,
+} from "../services/marketplaceService";
 
 const WishlistContext = createContext(null);
 
-const STORAGE_KEY = "craftconnect_wishlist";
+function normalizeWishlistItem(entry) {
+  const prod = entry.product_details || entry;
+  return {
+    ...prod,
+    id: String(prod.id || entry.product),
+    price: Number(prod.price) || 0,
+    image: prod.image || "/botanical-wall-art.jpg",
+  };
+}
 
 export function WishlistProvider({ children }) {
-  const [wishlist, setWishlist] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+  const { user, isAuthenticated } = useAuth() || {};
+  const [wishlist, setWishlist] = useState([]);
 
-      if (!saved) {
-        return [];
-      }
-
-      const parsed = JSON.parse(saved);
-
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (error) {
-      console.error(
-        "Could not load wishlist:",
-        error
-      );
-
-      return [];
+  const loadWishlist = useCallback(async () => {
+    const token = localStorage.getItem("access_token");
+    if (!token || !isAuthenticated || user?.role === "creator") {
+      setWishlist([]);
+      return;
     }
-  });
-
-  // ======================================================
-  // SAVE TO LOCAL STORAGE
-  // ======================================================
+    try {
+      const data = await fetchWishlist();
+      const list = Array.isArray(data) ? data : [];
+      setWishlist(list.map(normalizeWishlistItem));
+    } catch {
+      setWishlist([]);
+    }
+  }, [isAuthenticated, user?.role]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(wishlist)
-      );
-    } catch (error) {
-      console.error(
-        "Could not save wishlist:",
-        error
-      );
-    }
-  }, [wishlist]);
-
-  // ======================================================
-  // CHECK IF CRAFT IS LIKED
-  // ======================================================
+    loadWishlist();
+  }, [loadWishlist, user?.id]);
 
   function isLiked(craftId) {
-    return wishlist.some(
-      (item) =>
-        String(item.id) === String(craftId)
-    );
+    return wishlist.some((item) => String(item.id) === String(craftId));
   }
 
-  // ======================================================
-  // ADD TO WISHLIST
-  // ======================================================
-
-  function addToWishlist(craft) {
-    if (!craft || craft.id == null) {
+  async function toggleWishlist(craft) {
+    if (!craft || craft.id == null) return;
+    const token = localStorage.getItem("access_token");
+    if (token && isAuthenticated) {
+      const res = await toggleWishlistItem(Number(craft.id));
+      setWishlist((res?.items || []).map(normalizeWishlistItem));
       return;
     }
 
-    setWishlist((previousWishlist) => {
-
-      const alreadyExists =
-        previousWishlist.some(
-          (item) =>
-            String(item.id) ===
-            String(craft.id)
-        );
-
-      if (alreadyExists) {
-        return previousWishlist;
-      }
-
-      return [
-        ...previousWishlist,
-        craft,
-      ];
+    setWishlist((prev) => {
+      const exists = prev.some((i) => String(i.id) === String(craft.id));
+      if (exists) return prev.filter((i) => String(i.id) !== String(craft.id));
+      return [...prev, { ...craft, id: String(craft.id) }];
     });
   }
 
-  // ======================================================
-  // REMOVE FROM WISHLIST
-  // ======================================================
-
-  function removeFromWishlist(craftId) {
-    setWishlist((previousWishlist) =>
-      previousWishlist.filter(
-        (item) =>
-          String(item.id) !==
-          String(craftId)
-      )
-    );
+  async function addToWishlist(craft) {
+    if (!isLiked(craft?.id)) {
+      await toggleWishlist(craft);
+    }
   }
 
-  // ======================================================
-  // TOGGLE WISHLIST
-  // ======================================================
-
-  function toggleWishlist(craft) {
-    if (!craft || craft.id == null) {
+  async function removeFromWishlist(craftId) {
+    const token = localStorage.getItem("access_token");
+    if (token && isAuthenticated) {
+      const list = await removeWishlistItem(Number(craftId));
+      setWishlist((Array.isArray(list) ? list : []).map(normalizeWishlistItem));
       return;
     }
-
-    setWishlist((previousWishlist) => {
-
-      const alreadyExists =
-        previousWishlist.some(
-          (item) =>
-            String(item.id) ===
-            String(craft.id)
-        );
-
-      if (alreadyExists) {
-        return previousWishlist.filter(
-          (item) =>
-            String(item.id) !==
-            String(craft.id)
-        );
-      }
-
-      return [
-        ...previousWishlist,
-        craft,
-      ];
-    });
+    setWishlist((prev) => prev.filter((item) => String(item.id) !== String(craftId)));
   }
-
-  // ======================================================
-  // CLEAR WISHLIST
-  // ======================================================
 
   function clearWishlist() {
     setWishlist([]);
   }
-
-  // ======================================================
-  // CONTEXT
-  // ======================================================
 
   return (
     <WishlistContext.Provider
       value={{
         wishlist,
         wishlistCount: wishlist.length,
-
         isLiked,
         addToWishlist,
         removeFromWishlist,
         toggleWishlist,
         clearWishlist,
+        refreshWishlist: loadWishlist,
       }}
     >
       {children}
@@ -169,19 +105,10 @@ export function WishlistProvider({ children }) {
   );
 }
 
-// ======================================================
-// CUSTOM HOOK
-// ======================================================
-
 export function useWishlist() {
-  const context =
-    useContext(WishlistContext);
-
+  const context = useContext(WishlistContext);
   if (!context) {
-    throw new Error(
-      "useWishlist must be used inside a WishlistProvider"
-    );
+    throw new Error("useWishlist must be used inside a WishlistProvider");
   }
-
   return context;
 }

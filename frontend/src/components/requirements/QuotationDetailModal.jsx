@@ -19,6 +19,7 @@ export default function QuotationDetailModal({
   requirement,
   onClose,
   onSelect,
+  onDecline,
 }) {
   if (!quotation) return null;
 
@@ -60,15 +61,15 @@ export default function QuotationDetailModal({
               <span className="text-xs uppercase font-mono font-bold tracking-wider text-amber-dark bg-amber/10 px-2.5 py-1 rounded-lg">
                 Official Quotation Slip
               </span>
-              <span className="text-xs font-mono text-ink-muted">
-                #{quotation.quoteNumber || quotation.id}
+              <span className="text-xs font-semibold text-ink-muted">
+                {requirement?.title || "Custom Order"}
               </span>
             </div>
             <h3 className="font-display text-2xl font-bold text-ink mt-2">
               Quotation for {requirement?.title || "Custom Order"}
             </h3>
             <p className="text-xs text-ink-soft mt-0.5">
-              Requirement Ref: #{requirement?.id || quotation.requirementId}
+              Product: {requirement?.title || "Custom Handcrafted Piece"}
             </p>
           </div>
         </div>
@@ -227,7 +228,20 @@ export default function QuotationDetailModal({
               Close
             </button>
 
-            {status !== "Accepted" && onSelect && (
+            {status === "Pending" && onDecline && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDecline(quotation);
+                  onClose();
+                }}
+                className="px-5 py-2.5 rounded-full border border-rose-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 transition-colors"
+              >
+                Reject
+              </button>
+            )}
+
+            {status === "Pending" && onSelect && (
               <button
                 type="button"
                 onClick={() => {
@@ -237,7 +251,7 @@ export default function QuotationDetailModal({
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-full bg-forest text-white text-xs font-semibold shadow-md hover:bg-forest-dark transition-all"
               >
                 <Check size={14} />
-                Select & Commission
+                Accept & Commission
               </button>
             )}
           </div>

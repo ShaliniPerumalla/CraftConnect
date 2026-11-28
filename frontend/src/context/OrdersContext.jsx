@@ -1,212 +1,219 @@
-// src/context/OrdersContext.jsx
-
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
+import {
+  fetchOrders as apiFetchOrders,
+  createOrder as apiCreateOrder,
+  updateOrderStatus as apiUpdateOrderStatus,
+  uploadOrderDesign as apiUploadOrderDesign,
+  reviewOrderDesign as apiReviewOrderDesign,
+  cancelOrder as apiCancelOrder,
+} from "../services/member4Service";
+import useAuth from "../hooks/useAuth";
 
 const OrdersContext = createContext(null);
 
-const STORAGE_KEY = "craftconnect_orders";
+function mapStatusToTitle(status) {
+  if (!status) return "Pending";
+  const s = status.toLowerCase();
+  if (s === "pending") return "Pending";
+  if (s === "design") return "Design Stage";
+  if (s === "design_review") return "Design Review";
+  if (s === "production") return "Processing";
+  if (s === "ready_for_delivery") return "Ready for Delivery";
+  if (s === "shipped") return "Shipped";
+  if (s === "delivered") return "Delivered";
+  if (s === "cancelled") return "Cancelled";
+  return status;
+}
 
-// ======================================================
-// INITIAL DEMO ORDERS
-// ======================================================
+function normalizeOrder(order) {
+  if (!order) return null;
+  const items = Array.isArray(order.items) ? order.items : [];
+  const firstItem = items[0] || {};
+  const idStr = String(order.id || order.order_number || "");
 
-const initialOrders = [
-  {
-    id: "ORD-1001",
+  const creatorName =
+    order.creator?.name ||
+    order.creator?.username ||
+    (typeof order.creator === "string" ? order.creator : "Creator");
+
+  const customerName =
+    order.customer?.name ||
+    order.customer?.username ||
+    (typeof order.customer === "string" ? order.customer : "Customer");
+
+  const totalQty = items.reduce((s, it) => s + Number(it.quantity || 1), 0) || 1;
+
+  return {
+    ...order,
+    id: idStr,
+    backendId: order.id,
+    orderNumber: order.order_number || idStr,
+    craftName:
+      items.length > 1
+        ? `${firstItem.title || "Craft"} + ${items.length - 1} more`
+        : firstItem.title || order.craftName || "Handmade Craft",
+    image:
+      firstItem.image_url ||
+      order.image ||
+      order.design_file_url ||
+      "/botanical-wall-art.jpg",
+    creator: creatorName,
+    creatorId: order.creator?.id || order.creatorId || null,
     customer: {
-      name: "Aarav Sharma",
-      email: "aarav@example.com",
-      phone: "+91 98765 43210",
+      id: order.customer?.id,
+      name: customerName,
+      email: order.customer?.email || "",
+      phone: order.shipping_phone || "",
     },
-    items: [
-      {
-        craftId: "p1",
-        name: "Handcrafted Wooden Serving Board",
-        quantity: 1,
-        price: 699,
-        creatorId: "c1",
-      },
-    ],
-    total: 778,
-    deliveryFee: 79,
-    status: "Processing",
-    paymentStatus: "Paid",
-    date: "2026-08-14",
-    address: {
-      line1: "12 MG Road",
-      city: "Bengaluru",
-      state: "Karnataka",
-      pincode: "560001",
-    },
-  },
-
-  {
-    id: "ORD-1002",
-    customer: {
-      name: "Ananya Reddy",
-      email: "ananya@example.com",
-      phone: "+91 91234 56789",
-    },
-    items: [
-      {
-        craftId: "p8",
-        name: "Hand-Carved Wooden Bowl",
-        quantity: 2,
-        price: 799,
-        creatorId: "c1",
-      },
-    ],
-    total: 1677,
-    deliveryFee: 79,
-    status: "Pending",
-    paymentStatus: "Paid",
-    date: "2026-08-13",
-    address: {
-      line1: "45 Lake View Road",
-      city: "Hyderabad",
-      state: "Telangana",
-      pincode: "500001",
-    },
-  },
-];
-
-// ======================================================
-// PROVIDER
-// ======================================================
+    items,
+    quantity: totalQty,
+    price: Number(firstItem.price || order.total_amount || 0),
+    total: Number(order.total_amount || order.total || 0),
+    deliveryFee: Number(order.delivery_fee || order.deliveryFee || 0),
+    paymentStatus: order.payment_status || "Paid",
+    date: order.created_at ? order.created_at.split("T")[0] : "",
+    address: [
+      order.shipping_address,
+      order.shipping_city,
+      order.shipping_state,
+      order.shipping_pincode,
+    ]
+      .filter(Boolean)
+      .join(", "),
+    rawStatus: order.status || "pending",
+    status: mapStatusToTitle(order.status),
+    statusHistory: order.status_history || [],
+  };
+}
 
 export function OrdersProvider({ children }) {
-  const [orders, setOrders] = useState(() => {
-    try {
-      const savedOrders = localStorage.getItem(STORAGE_KEY);
+  const { user, isAuthenticated } = useAuth() || {};
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-      if (savedOrders) {
-        const parsedOrders = JSON.parse(savedOrders);
-
-        if (Array.isArray(parsedOrders)) {
-          return parsedOrders;
-        }
-      }
-    } catch (error) {
-      console.error("Could not load orders:", error);
+  const loadOrders = useCallback(async () => {
+    const token = localStorage.getItem("access_token");
+    if (!token || !isAuthenticated) {
+      setOrders([]);
+      return;
     }
 
-    return initialOrders;
-  });
-
-  // ======================================================
-  // SAVE ORDERS
-  // ======================================================
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiFetchOrders();
+      const list = Array.isArray(data) ? data : data?.results || [];
+      setOrders(list.map(normalizeOrder));
+    } catch (err) {
+      setError(err?.response?.data?.error || err?.message || "Failed to load orders.");
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(orders)
-      );
-    } catch (error) {
-      console.error("Could not save orders:", error);
-    }
-  }, [orders]);
+    loadOrders();
+  }, [loadOrders, user?.id, user?.role]);
 
-  // ======================================================
-  // UPDATE ORDER STATUS
-  // ======================================================
-
-  function updateOrderStatus(orderId, status) {
-    setOrders((previousOrders) =>
-      previousOrders.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              status,
-            }
-          : order
-      )
-    );
+  async function addOrder(orderData) {
+    const created = await apiCreateOrder(orderData);
+    const createdList = Array.isArray(created?.orders)
+      ? created.orders
+      : [created];
+    const normalizedList = createdList.map(normalizeOrder);
+    await loadOrders();
+    return normalizedList.length === 1 ? normalizedList[0] : normalizedList;
   }
 
-  // ======================================================
-  // GET ORDER
-  // ======================================================
+  async function updateOrderStatus(orderId, newStatus, extraData = {}) {
+    const target = orders.find(
+      (o) => o.id === String(orderId) || o.orderNumber === String(orderId)
+    );
+    const backendId = target?.backendId || orderId;
+
+    const updated = await apiUpdateOrderStatus(backendId, {
+      status: newStatus.toLowerCase().replace(/ /g, "_"),
+      ...extraData,
+    });
+    const normalized = normalizeOrder(updated);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === String(orderId) ? normalized : o))
+    );
+    return normalized;
+  }
+
+  async function uploadDesign(orderId, { design_file_url, design_notes }) {
+    const target = orders.find(
+      (o) => o.id === String(orderId) || o.orderNumber === String(orderId)
+    );
+    const backendId = target?.backendId || orderId;
+
+    const updated = await apiUploadOrderDesign(backendId, {
+      design_file_url,
+      design_notes,
+    });
+    const normalized = normalizeOrder(updated);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === String(orderId) ? normalized : o))
+    );
+    return normalized;
+  }
+
+  async function reviewDesign(orderId, { action, feedback }) {
+    const target = orders.find(
+      (o) => o.id === String(orderId) || o.orderNumber === String(orderId)
+    );
+    const backendId = target?.backendId || orderId;
+
+    const updated = await apiReviewOrderDesign(backendId, { action, feedback });
+    const normalized = normalizeOrder(updated);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === String(orderId) ? normalized : o))
+    );
+    return normalized;
+  }
+
+  async function cancelOrder(orderId, reason = "Cancelled by user") {
+    const target = orders.find(
+      (o) => o.id === String(orderId) || o.orderNumber === String(orderId)
+    );
+    const backendId = target?.backendId || orderId;
+
+    const updated = await apiCancelOrder(backendId, reason);
+    const normalized = normalizeOrder(updated);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === String(orderId) ? normalized : o))
+    );
+    return normalized;
+  }
 
   function getOrderById(orderId) {
+    if (!orderId) return null;
+    const sId = String(orderId);
     return orders.find(
-      (order) => order.id === orderId
+      (order) =>
+        order.id === sId ||
+        order.orderNumber === sId ||
+        order.backendId === Number(sId)
     );
   }
-
-  // ======================================================
-  // ADD ORDER
-  // ======================================================
-
-  function addOrder(orderData) {
-    const newOrder = {
-      ...orderData,
-      id:
-        orderData.id ||
-        `ORD-${Date.now()}`,
-      status: orderData.status || "Pending",
-      paymentStatus:
-        orderData.paymentStatus || "Paid",
-      date:
-        orderData.date ||
-        new Date().toISOString().split("T")[0],
-    };
-
-    setOrders((previousOrders) => [
-      newOrder,
-      ...previousOrders,
-    ]);
-
-    return newOrder;
-  }
-
-  // ======================================================
-  // DELETE ORDER
-  // ======================================================
-
-  function deleteOrder(orderId) {
-    setOrders((previousOrders) =>
-      previousOrders.filter(
-        (order) => order.id !== orderId
-      )
-    );
-  }
-
-  // ======================================================
-  // RESET ORDERS
-  // ======================================================
-
-  function resetOrders() {
-    setOrders(initialOrders);
-  }
-
-  // ======================================================
-  // CREATOR ORDERS
-  // ======================================================
-
-  function getCreatorOrders(creatorId) {
-    return orders.filter((order) =>
-      order.items?.some(
-        (item) => item.creatorId === creatorId
-      )
-    );
-  }
-
-  // ======================================================
-  // ORDER COUNTS
-  // ======================================================
 
   const pendingOrders = useMemo(
     () =>
       orders.filter(
-        (order) => order.status === "Pending"
+        (order) =>
+          order.rawStatus === "pending" ||
+          order.status === "Pending" ||
+          order.status === "Design Stage" ||
+          order.status === "Design Review"
       ),
     [orders]
   );
@@ -214,7 +221,11 @@ export function OrdersProvider({ children }) {
   const processingOrders = useMemo(
     () =>
       orders.filter(
-        (order) => order.status === "Processing"
+        (order) =>
+          order.rawStatus === "production" ||
+          order.rawStatus === "ready_for_delivery" ||
+          order.status === "Processing" ||
+          order.status === "Ready for Delivery"
       ),
     [orders]
   );
@@ -222,49 +233,38 @@ export function OrdersProvider({ children }) {
   const completedOrders = useMemo(
     () =>
       orders.filter(
-        (order) => order.status === "Delivered"
+        (order) =>
+          order.rawStatus === "delivered" || order.status === "Delivered"
       ),
     [orders]
   );
 
-  // ======================================================
-  // CONTEXT VALUE
-  // ======================================================
-
   const value = {
     orders,
-
+    loading,
+    error,
+    refreshOrders: loadOrders,
     addOrder,
     updateOrderStatus,
+    uploadDesign,
+    reviewDesign,
+    cancelOrder,
     getOrderById,
-    deleteOrder,
-    resetOrders,
-    getCreatorOrders,
-
+    resetOrders: loadOrders,
     pendingOrders,
     processingOrders,
     completedOrders,
   };
 
   return (
-    <OrdersContext.Provider value={value}>
-      {children}
-    </OrdersContext.Provider>
+    <OrdersContext.Provider value={value}>{children}</OrdersContext.Provider>
   );
 }
 
-// ======================================================
-// CUSTOM HOOK
-// ======================================================
-
 export function useOrders() {
   const context = useContext(OrdersContext);
-
   if (!context) {
-    throw new Error(
-      "useOrders must be used inside an OrdersProvider"
-    );
+    throw new Error("useOrders must be used inside an OrdersProvider");
   }
-
   return context;
 }

@@ -1,36 +1,22 @@
-// src/components/requirements/FileUpload.jsx
-
 import { useState } from "react";
-import { Upload, X, Image as ImageIcon, Sparkles } from "lucide-react";
-
-const SAMPLE_PRESETS = [
-  {
-    name: "Resin Nameplate sample",
-    url: "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    name: "Gold Flake Resin Decor",
-    url: "https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    name: "Handcrafted Woodwork",
-    url: "https://images.unsplash.com/photo-1538688525198-9b88f6f53126?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    name: "Ceramic Glaze Plate",
-    url: "https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=800&q=80",
-  },
-];
+import { Upload, X, Loader2, AlertCircle } from "lucide-react";
+import {
+  MAX_IMAGE_UPLOAD_MB,
+  uploadMarketplaceImage,
+} from "../../services/marketplaceService";
 
 export default function FileUpload({
   images = [],
   onChange,
-  maxFiles = 4,
+  maxFiles = 5,
+  folder = "requirements",
   label = "Upload Reference Images",
-  hint = "Upload sketches, color palettes, or reference photos (Max 5MB each)",
+  hint = `Upload sketches, inspiration, or reference photos (JPG, PNG, WEBP, GIF up to ${MAX_IMAGE_UPLOAD_MB}MB each)`,
 }) {
   const [dragActive, setDragActive] = useState(false);
-  const [showPresets, setShowPresets] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [errorMsg, setErrorMsg] = useState("");
 
   const handleDrag = (e) => {
     e.preventDefault();
@@ -46,145 +32,137 @@ export default function FileUpload({
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
-
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+    if (e.dataTransfer.files?.length) {
       handleFiles(Array.from(e.dataTransfer.files));
     }
   };
 
   const handleFileInput = (e) => {
-    if (e.target.files && e.target.files[0]) {
+    if (e.target.files?.length) {
       handleFiles(Array.from(e.target.files));
+      e.target.value = "";
     }
   };
 
-  const handleFiles = (files) => {
-    const validFiles = files.filter(
-      (file) =>
-        ["image/jpeg", "image/png", "image/webp"].includes(file.type) &&
-        file.size <= 5 * 1024 * 1024
-    );
-
-    if (validFiles.length === 0) {
-      alert("Please upload valid image files (JPG, PNG, WEBP) under 5MB.");
+  const handleFiles = async (files) => {
+    setErrorMsg("");
+    const remainingSlots = maxFiles - images.length;
+    if (remainingSlots <= 0) {
+      setErrorMsg(`Maximum ${maxFiles} images allowed.`);
       return;
     }
 
-    // Convert to local object URLs for immediate preview
-    const newImageUrls = validFiles.map((file) => URL.createObjectURL(file));
-    const combined = [...images, ...newImageUrls].slice(0, maxFiles);
-    onChange(combined);
+    const toUpload = files.slice(0, remainingSlots);
+    setUploading(true);
+    setProgress(0);
+
+    const uploadedUrls = [];
+    try {
+      for (let i = 0; i < toUpload.length; i++) {
+        const res = await uploadMarketplaceImage(toUpload[i], {
+          folder,
+          onProgress: (pct) => {
+            const overall = Math.round(((i + pct / 100) / toUpload.length) * 100);
+            setProgress(overall);
+          },
+        });
+        if (res?.url) {
+          uploadedUrls.push(res.url);
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        onChange([...images, ...uploadedUrls].slice(0, maxFiles));
+      }
+    } catch (err) {
+      setErrorMsg(
+        err?.response?.data?.error || err?.message || "Failed to upload image."
+      );
+    } finally {
+      setUploading(false);
+      setProgress(0);
+    }
   };
 
   const removeImage = (indexToRemove) => {
-    const updated = images.filter((_, idx) => idx !== indexToRemove);
-    onChange(updated);
-  };
-
-  const addPresetImage = (url) => {
-    if (images.length >= maxFiles) {
-      alert(`Maximum ${maxFiles} images allowed.`);
-      return;
-    }
-    if (!images.includes(url)) {
-      onChange([...images, url]);
-    }
+    onChange(images.filter((_, idx) => idx !== indexToRemove));
   };
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium text-ink">
-          {label}
-        </label>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowPresets(!showPresets)}
-            className="inline-flex items-center gap-1 text-xs text-amber-dark hover:underline font-medium"
-          >
-            <Sparkles size={12} />
-            {showPresets ? "Hide sample inspiration" : "Pick from sample photos"}
-          </button>
-          <span className="text-xs text-ink-muted">
-            {images.length}/{maxFiles}
-          </span>
-        </div>
+        <label className="block text-sm font-medium text-ink">{label}</label>
+        <span className="text-xs text-ink-muted">
+          {images.length}/{maxFiles}
+        </span>
       </div>
 
-      {/* Preset Inspiration Chooser */}
-      {showPresets && (
-        <div className="p-3.5 bg-cream-dark/50 border border-border rounded-xl">
-          <p className="text-xs text-ink-soft mb-2.5 font-medium">
-            Click any inspiration sample to add to your requirement:
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {SAMPLE_PRESETS.map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => addPresetImage(preset.url)}
-                className="group relative rounded-lg overflow-hidden border border-border bg-white text-left hover:border-amber transition-all shadow-2xs"
-              >
-                <img
-                  src={preset.url}
-                  alt={preset.name}
-                  className="w-full h-16 object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <span className="block p-1.5 text-[11px] font-medium text-ink truncate">
-                  + {preset.name}
-                </span>
-              </button>
-            ))}
-          </div>
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <AlertCircle size={14} className="shrink-0" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Drag & Drop Upload Zone */}
       <div
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
         onDragOver={handleDrag}
         onDrop={handleDrop}
-        className={`
-          relative border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer
-          ${
-            dragActive
-              ? "border-amber bg-amber/5 scale-[1.005]"
-              : "border-border hover:border-amber/60 bg-cream/30 hover:bg-cream/60"
-          }
-        `}
+        className={`relative border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer ${
+          dragActive
+            ? "border-amber bg-amber/5 scale-[1.005]"
+            : "border-border hover:border-amber/60 bg-cream/30 hover:bg-cream/60"
+        }`}
       >
         <input
           id="custom-file-upload"
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/gif"
           onChange={handleFileInput}
+          disabled={uploading}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
 
         <div className="flex flex-col items-center justify-center pointer-events-none">
           <div className="w-12 h-12 rounded-2xl bg-white border border-border shadow-xs flex items-center justify-center text-amber-dark mb-3">
-            <Upload size={20} />
+            {uploading ? (
+              <Loader2 size={20} className="animate-spin" />
+            ) : (
+              <Upload size={20} />
+            )}
           </div>
 
           <p className="text-sm font-medium text-ink">
-            <span className="text-amber-dark underline font-semibold">
-              Click to upload
-            </span>{" "}
-            or drag and drop images here
+            {uploading ? (
+              `Uploading... ${progress}%`
+            ) : (
+              <>
+                <span className="text-amber-dark underline font-semibold">
+                  Click to upload
+                </span>{" "}
+                or drag and drop images here
+              </>
+            )}
           </p>
           <p className="text-xs text-ink-soft mt-1">{hint}</p>
+
+          {uploading && (
+            <div className="w-48 h-1.5 bg-border rounded-full overflow-hidden mt-3">
+              <div
+                className="h-full bg-amber-dark transition-all duration-150"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Uploaded Images Preview Strip */}
       {images.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
           {images.map((imgUrl, index) => (
             <div
-              key={index}
+              key={`${imgUrl}-${index}`}
               className="relative group rounded-xl overflow-hidden border border-border bg-white aspect-square shadow-xs"
             >
               <img
@@ -192,21 +170,19 @@ export default function FileUpload({
                 alt={`Reference ${index + 1}`}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
-              <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-start justify-end p-1.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeImage(index);
-                  }}
-                  className="w-6 h-6 rounded-full bg-white text-ink flex items-center justify-center shadow-md hover:bg-rose hover:text-white transition-colors"
-                  title="Remove image"
-                >
-                  <X size={14} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeImage(index);
+                }}
+                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-white text-ink flex items-center justify-center shadow-md hover:bg-rose hover:text-white transition-colors"
+                title="Remove image"
+              >
+                <X size={14} />
+              </button>
               <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-medium backdrop-blur-xs">
-                Ref #{index + 1}
+                Photo {index + 1}
               </span>
             </div>
           ))}

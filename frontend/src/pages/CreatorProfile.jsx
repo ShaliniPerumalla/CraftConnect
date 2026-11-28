@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   ArrowLeft,
@@ -11,29 +11,51 @@ import {
   LayoutDashboard,
   Edit2,
   X,
-  Check,
+  PlusCircle,
+  Package,
+  MessageSquare,
+  Upload,
+  Trash2,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
 import { useCrafts } from "../context/CraftsContext";
+import { useWishlist } from "../context/WishlistContext";
 import useAuth from "../hooks/useAuth";
-import { fetchCreatorById, updateCreatorProfile } from "../services/marketplaceService";
+import {
+  deleteMarketplaceImage,
+  fetchCreatorById,
+  fetchCurrentCreatorProfile,
+  updateCreatorProfile,
+  uploadMarketplaceImage,
+} from "../services/marketplaceService";
 
 // Reviews
-import ReviewForm from "../components/Reviews/ReviewForm";
 import RatingSummary from "../components/Reviews/RatingSummary";
 import ReviewList from "../components/Reviews/ReviewList";
 
 export default function CreatorProfile() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, refreshUser } = useAuth();
   const { creators, crafts, refreshCrafts } = useCrafts();
+  const { isLiked, toggleWishlist } = useWishlist();
 
   const [creatorData, setCreatorData] = useState(() => {
-    return creators?.find((item) => String(item.id) === String(id)) || null;
+    if (id) {
+      return creators?.find((item) => String(item.id) === String(id)) || null;
+    }
+    return null;
   });
 
+  const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [uploadingField, setUploadingField] = useState("");
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [previewUrls, setPreviewUrls] = useState({ avatar: "", cover: "" });
   const [editForm, setEditForm] = useState({
     name: "",
     specialty: "",
@@ -45,44 +67,110 @@ export default function CreatorProfile() {
   });
 
   useEffect(() => {
-    const existing = creators?.find((item) => String(item.id) === String(id));
-    if (existing) {
-      setCreatorData(existing);
-      setEditForm({
-        name: existing.name || "",
-        specialty: existing.specialty || "",
-        bio: existing.bio || "",
-        skills: existing.skills || "",
-        location: existing.location || "",
-        avatar: existing.avatar || "",
-        cover: existing.cover || "",
-      });
-    } else {
-      fetchCreatorById(id)
-        .then((data) => {
-          setCreatorData(data);
-          setEditForm({
-            name: data.name || "",
-            specialty: data.specialty || "",
-            bio: data.bio || "",
-            skills: data.skills || "",
-            location: data.location || "",
-            avatar: data.avatar || "",
-            cover: data.cover || "",
+    setLoading(true);
+
+    if (id) {
+      const existing = creators?.find((item) => String(item.id) === String(id));
+      if (existing) {
+        setCreatorData(existing);
+        setEditForm({
+          name: existing.name || "",
+          specialty: existing.specialty || "",
+          bio: existing.bio || "",
+          skills: existing.skills || "",
+          location: existing.location || "",
+          avatar: existing.avatar || "",
+          cover: existing.cover || "",
+        });
+        setLoading(false);
+      } else {
+        fetchCreatorById(id)
+          .then((data) => {
+            setCreatorData(data);
+            setEditForm({
+              name: data.name || "",
+              specialty: data.specialty || "",
+              bio: data.bio || "",
+              skills: data.skills || "",
+              location: data.location || "",
+              avatar: data.avatar || "",
+              cover: data.cover || "",
+            });
+          })
+          .catch(() => {
+            setCreatorData(null);
+          })
+          .finally(() => {
+            setLoading(false);
           });
+      }
+    } else {
+      // Self profile for logged in creator
+      fetchCurrentCreatorProfile()
+        .then((data) => {
+          if (data && data.name) {
+            setCreatorData(data);
+            setEditForm({
+              name: data.name || "",
+              specialty: data.specialty || "",
+              bio: data.bio || "",
+              skills: data.skills || "",
+              location: data.location || "",
+              avatar: data.avatar || "",
+              cover: data.cover || "",
+            });
+          } else {
+            // Fallback to user data if profile not yet completed
+            const fallback = {
+              name: user?.name || user?.username || "Creator",
+              specialty: "Bespoke Handcrafted Artisan",
+              bio: "Passionate creator dedicated to handcrafting heirloom quality items.",
+              skills: "Woodwork, Joinery, Finishing",
+              location: "India",
+              avatar: "",
+              cover: "",
+              rating: 5.0,
+              reviews_count: 0,
+              user_id: user?.id,
+              username: user?.username,
+            };
+            setCreatorData(fallback);
+            setEditForm(fallback);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (user) {
+            const fallback = {
+              name: user.name || user.username || "Creator",
+              specialty: "Bespoke Handcrafted Artisan",
+              bio: "Passionate creator dedicated to handcrafting heirloom quality items.",
+              skills: "Woodwork, Joinery, Finishing",
+              location: "India",
+              avatar: "",
+              cover: "",
+              rating: 5.0,
+              reviews_count: 0,
+              user_id: user.id,
+              username: user.username,
+            };
+            setCreatorData(fallback);
+            setEditForm(fallback);
+          }
+        })
+        .finally(() => {
+          setLoading(false);
+        });
     }
-  }, [id, creators]);
+  }, [id, creators, user]);
 
   const creator = creatorData;
 
   const isOwner =
     user?.role === "creator" &&
-    (user?.id === creator?.user_id ||
+    (!id ||
+      user?.id === creator?.user_id ||
       user?.username === creator?.username ||
-      creator?.id === "c1" ||
-      user?.name === creator?.name);
+      String(user?.creator_id || "") === String(creator?.id || ""));
 
   // Get all crafts belonging to this creator
   const creatorCrafts = (crafts || []).filter(
@@ -91,18 +179,63 @@ export default function CreatorProfile() {
       craft.creator === creator?.name
   );
 
+  async function handleProfileImageUpload(field, event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const preview = URL.createObjectURL(file);
+    setPreviewUrls((prev) => ({ ...prev, [field]: preview }));
+    setUploadingField(field);
+    setUploadProgress(0);
+    setSaveError("");
+
+    try {
+      const uploaded = await uploadMarketplaceImage(file, {
+        folder: "profiles",
+        onProgress: (pct) => setUploadProgress(pct),
+      });
+      if (uploaded?.url) {
+        const previousUrl = editForm[field];
+        setEditForm((prev) => ({ ...prev, [field]: uploaded.url }));
+        if (previousUrl && previousUrl !== uploaded.url) {
+          deleteMarketplaceImage({ url: previousUrl }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      setSaveError(
+        err?.response?.data?.error || err?.message || `Failed to upload ${field} image.`
+      );
+    } finally {
+      URL.revokeObjectURL(preview);
+      setPreviewUrls((prev) => ({ ...prev, [field]: "" }));
+      setUploadingField("");
+      setUploadProgress(0);
+    }
+  }
+
+  function handleRemoveProfileImage(field) {
+    const previousUrl = editForm[field];
+    setEditForm((prev) => ({ ...prev, [field]: "" }));
+    if (previousUrl) {
+      deleteMarketplaceImage({ url: previousUrl }).catch(() => {});
+    }
+  }
+
   async function handleSaveProfile(e) {
     e.preventDefault();
     setSaving(true);
+    setSaveError("");
     try {
       const updated = await updateCreatorProfile(editForm);
       setCreatorData((prev) => ({ ...prev, ...updated }));
       setIsEditing(false);
-      if (refreshCrafts) refreshCrafts();
-    } catch {
-      // Local optimistic update
-      setCreatorData((prev) => ({ ...prev, ...editForm }));
-      setIsEditing(false);
+      if (refreshUser) await refreshUser();
+      if (refreshCrafts) await refreshCrafts();
+    } catch (err) {
+      setSaveError(
+        err?.response?.data?.error || "Could not save creator profile changes."
+      );
     } finally {
       setSaving(false);
     }
@@ -154,51 +287,74 @@ export default function CreatorProfile() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
 
-        {/* ========================================
-            CREATOR PROFILE CARD
-        ======================================== */}
-
-        <section className="bg-white rounded-[28px] border border-border overflow-hidden shadow-sm">
-
-          {/* Cover image */}
-
-          <div className="relative h-40 sm:h-52 lg:h-60 overflow-hidden">
-
-            <img
-              src={creator.cover}
-              alt=""
-              className="w-full h-full object-cover"
-            />
-
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
-
+        {loading ? (
+          <div className="py-24 text-center">
+            <div className="inline-block animate-spin w-9 h-9 border-4 border-amber border-t-transparent rounded-full mb-3" />
+            <p className="text-sm font-medium text-ink-soft">Loading creator profile...</p>
           </div>
+        ) : !creator ? (
+          <div className="py-24 text-center bg-white rounded-3xl border border-border p-8 shadow-sm">
+            <div className="w-16 h-16 rounded-full bg-cream mx-auto flex items-center justify-center text-ink-muted mb-4">
+              <Package size={28} />
+            </div>
+            <h2 className="font-display text-2xl text-ink font-semibold mb-2">Creator Profile Not Found</h2>
+            <p className="text-sm text-ink-soft max-w-md mx-auto mb-6">
+              The requested creator profile could not be loaded or is not available.
+            </p>
+            <Link
+              to="/creators"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ink text-white text-sm font-medium hover:bg-amber-dark transition-colors"
+            >
+              Browse All Creators
+            </Link>
+          </div>
+        ) : (
+          <>
+            {/* ========================================
+                CREATOR PROFILE CARD
+            ======================================== */}
+
+            <section className="bg-white rounded-[28px] border border-border overflow-hidden shadow-sm">
+
+              {/* Cover image */}
+
+              <div className="relative h-40 sm:h-52 lg:h-60 overflow-hidden bg-cream-dark">
+
+                <img
+                  src={creator.cover || "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1600&q=80"}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
+
+                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+
+              </div>
 
 
           {/* Creator information */}
 
-          <div className="px-5 sm:px-8 lg:px-10 pb-7">
+          <div className="px-5 sm:px-8 lg:px-10 pb-7 relative">
 
-            <div className="flex flex-col sm:flex-row sm:items-end gap-4 -mt-12 relative">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-6 relative z-10">
 
               {/* Avatar */}
 
               <img
-                src={creator.avatar}
+                src={creator.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"}
                 alt={creator.name}
-                className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-[5px] border-white shadow-lg"
+                className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-[5px] border-white shadow-lg bg-white -mt-12 sm:-mt-14 shrink-0 relative z-20"
               />
 
 
-              <div className="flex-1 sm:pb-2">
+              <div className="flex-1 min-w-0 pt-1 sm:pt-4 relative z-10">
 
-                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
 
                   {/* Name and specialty */}
 
-                  <div>
+                  <div className="min-w-0">
 
-                    <h1 className="font-display text-3xl sm:text-4xl text-ink">
+                    <h1 className="font-display text-3xl sm:text-4xl text-ink leading-tight break-words">
                       {creator.name}
                     </h1>
 
@@ -211,7 +367,7 @@ export default function CreatorProfile() {
 
                   {/* Rating and pieces */}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
 
                     <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-cream border border-border text-sm">
 
@@ -309,58 +465,153 @@ export default function CreatorProfile() {
                 </button>
               )}
 
-              {/* Creator Dashboard */}
+              {/* Creator Dashboard (Owner only) */}
+              {isOwner && (
+                <Link
+                  to="/creator/dashboard"
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-2
+                    px-5
+                    py-3
+                    rounded-xl
+                    bg-ink
+                    text-cream
+                    text-sm
+                    font-medium
+                    hover:bg-amber-dark
+                    transition-colors
+                  "
+                >
+                  <LayoutDashboard size={17} />
+                  Creator Dashboard
+                </Link>
+              )}
 
-              <Link
-                to="/creator-dashboard"
-                className="
-                  inline-flex
-                  items-center
-                  justify-center
-                  gap-2
-                  px-5
-                  py-3
-                  rounded-xl
-                  bg-ink
-                  text-cream
-                  text-sm
-                  font-medium
-                  hover:bg-amber-dark
-                  transition-colors
-                "
-              >
-                <LayoutDashboard size={17} />
-                Creator Dashboard
-              </Link>
+              {isOwner ? (
+                <>
+                  <Link
+                    to="/creator/my-crafts"
+                    className="
+                      inline-flex
+                      items-center
+                      justify-center
+                      gap-2
+                      px-5
+                      py-3
+                      rounded-xl
+                      border
+                      border-border
+                      bg-white
+                      text-ink
+                      text-sm
+                      font-medium
+                      hover:bg-cream
+                      hover:border-amber/40
+                      transition-colors
+                    "
+                  >
+                    <Package size={16} />
+                    My Crafts
+                  </Link>
 
+                  <Link
+                    to="/creator/add-craft"
+                    className="
+                      inline-flex
+                      items-center
+                      justify-center
+                      gap-2
+                      px-5
+                      py-3
+                      rounded-xl
+                      bg-forest
+                      text-white
+                      text-sm
+                      font-medium
+                      hover:bg-forest/90
+                      transition-colors
+                    "
+                  >
+                    <PlusCircle size={16} />
+                    Add Craft
+                  </Link>
 
-              {/* Explore more crafts */}
+                  <Link
+                    to="/creator/dashboard?tab=settings"
+                    className="
+                      inline-flex
+                      items-center
+                      justify-center
+                      gap-2
+                      px-5
+                      py-3
+                      rounded-xl
+                      border
+                      border-border
+                      bg-cream
+                      text-ink
+                      text-sm
+                      font-medium
+                      hover:border-amber
+                      transition-colors
+                    "
+                  >
+                    Account Settings
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/chat?creator=${creator.user_id || creator.user || creator.id}`)
+                    }
+                    className="
+                      inline-flex
+                      items-center
+                      justify-center
+                      gap-2
+                      px-5
+                      py-3
+                      rounded-xl
+                      bg-ink
+                      text-cream
+                      text-sm
+                      font-medium
+                      hover:bg-amber-dark
+                      transition-colors
+                    "
+                  >
+                    <MessageSquare size={16} />
+                    Message Creator
+                  </button>
 
-              <Link
-                to="/explore"
-                className="
-                  inline-flex
-                  items-center
-                  justify-center
-                  gap-2
-                  px-5
-                  py-3
-                  rounded-xl
-                  border
-                  border-border
-                  bg-white
-                  text-ink
-                  text-sm
-                  font-medium
-                  hover:bg-cream
-                  hover:border-amber/40
-                  transition-colors
-                "
-              >
-                Explore Crafts
-
-                <ArrowRight size={16} />
-              </Link>
+                  <Link
+                    to="/requirements"
+                    className="
+                      inline-flex
+                      items-center
+                      justify-center
+                      gap-2
+                      px-5
+                      py-3
+                      rounded-xl
+                      bg-forest
+                      text-white
+                      text-sm
+                      font-medium
+                      hover:bg-forest/90
+                      transition-colors
+                    "
+                  >
+                    Commission Custom Craft
+                    <ArrowRight size={16} />
+                  </Link>
+                </>
+              )}
 
             </div>
 
@@ -472,8 +723,9 @@ export default function CreatorProfile() {
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
+                        toggleWishlist(craft);
                       }}
-                      className="
+                      className={`
                         absolute
                         top-3
                         right-3
@@ -484,13 +736,12 @@ export default function CreatorProfile() {
                         flex
                         items-center
                         justify-center
-                        text-ink-soft
-                        hover:text-rose
                         transition-colors
                         shadow-sm
-                      "
+                        ${isLiked(craft.id) ? "text-rose" : "text-ink-soft hover:text-rose"}
+                      `}
                     >
-                      <Heart size={14} />
+                      <Heart size={14} className={isLiked(craft.id) ? "fill-current" : ""} />
                     </button>
 
                   </div>
@@ -562,14 +813,10 @@ export default function CreatorProfile() {
           />
 
 
-          {/* Write a review */}
-
-          <ReviewForm
-            creatorId={creator.id}
-            creatorName={creator.name}
-          />
-
         </section>
+
+          </>
+        )}
 
       </main>
 
@@ -591,6 +838,13 @@ export default function CreatorProfile() {
             </div>
 
             <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
+              {saveError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                  <AlertCircle size={14} />
+                  <span>{saveError}</span>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold uppercase text-ink-soft mb-1">
                   Creator Name / Brand
@@ -656,30 +910,105 @@ export default function CreatorProfile() {
                 />
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-ink-soft mb-1">
-                    Avatar Image URL
+              <div className="grid sm:grid-cols-2 gap-4">
+                {/* Profile Picture Upload + Preview + Remove */}
+                <div className="p-3 rounded-2xl border border-border bg-cream/30 space-y-2.5">
+                  <label className="block text-xs font-semibold uppercase text-ink-soft">
+                    Profile Picture
                   </label>
-                  <input
-                    type="url"
-                    value={editForm.avatar}
-                    placeholder="https://..."
-                    onChange={(e) => setEditForm({ ...editForm, avatar: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-cream/40 text-xs focus:outline-none focus:border-amber"
-                  />
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-full overflow-hidden bg-white border border-border shrink-0 flex items-center justify-center">
+                      {previewUrls.avatar || editForm.avatar ? (
+                        <img
+                          src={previewUrls.avatar || editForm.avatar}
+                          alt="Avatar preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-sm font-bold text-ink-soft">
+                          {(editForm.name || "C").charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border text-xs font-medium cursor-pointer hover:border-amber">
+                        {uploadingField === "avatar" ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Upload size={13} />
+                        )}
+                        <span>
+                          {uploadingField === "avatar" ? `${uploadProgress}%` : "Upload"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          onChange={(e) => handleProfileImageUpload("avatar", e)}
+                          disabled={Boolean(uploadingField)}
+                          className="hidden"
+                        />
+                      </label>
+                      {editForm.avatar && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProfileImage("avatar")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 text-xs hover:bg-rose-50"
+                        >
+                          <Trash2 size={12} />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-ink-soft mb-1">
-                    Cover Banner URL
+
+                {/* Cover Banner Upload + Preview + Remove */}
+                <div className="p-3 rounded-2xl border border-border bg-cream/30 space-y-2.5">
+                  <label className="block text-xs font-semibold uppercase text-ink-soft">
+                    Cover Banner
                   </label>
-                  <input
-                    type="url"
-                    value={editForm.cover}
-                    placeholder="https://..."
-                    onChange={(e) => setEditForm({ ...editForm, cover: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-cream/40 text-xs focus:outline-none focus:border-amber"
-                  />
+                  <div className="flex items-center gap-3">
+                    <div className="w-20 h-14 rounded-xl overflow-hidden bg-white border border-border shrink-0 flex items-center justify-center">
+                      {previewUrls.cover || editForm.cover ? (
+                        <img
+                          src={previewUrls.cover || editForm.cover}
+                          alt="Cover preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-[11px] text-ink-muted">No cover</span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border text-xs font-medium cursor-pointer hover:border-amber">
+                        {uploadingField === "cover" ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Upload size={13} />
+                        )}
+                        <span>
+                          {uploadingField === "cover" ? `${uploadProgress}%` : "Upload"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          onChange={(e) => handleProfileImageUpload("cover", e)}
+                          disabled={Boolean(uploadingField)}
+                          className="hidden"
+                        />
+                      </label>
+                      {editForm.cover && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProfileImage("cover")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 text-xs hover:bg-rose-50"
+                        >
+                          <Trash2 size={12} />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 

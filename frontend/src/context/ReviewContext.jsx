@@ -2,293 +2,198 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useState,
+  useCallback,
 } from "react";
+import {
+  fetchReviews as apiFetchReviews,
+  createReview as apiCreateReview,
+} from "../services/member4Service";
+import useAuth from "../hooks/useAuth";
 
 const ReviewContext = createContext(null);
 
-const STORAGE_KEY = "craftconnect_reviews";
-
-// ======================================================
-// INITIAL REVIEWS
-// ======================================================
-
-const initialReviews = {
-  "creator-1": [
-    {
-      id: "review-1",
-      creatorId: "creator-1",
-      customerName: "Rahul",
-      rating: 5,
-      review:
-        "Beautiful work! The design was exactly what I requested.",
-      createdAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
-    },
-    {
-      id: "review-2",
-      creatorId: "creator-1",
-      customerName: "Priya",
-      rating: 4,
-      review:
-        "Very nice craftsmanship and the creator was helpful throughout.",
-      createdAt: Date.now() - 5 * 24 * 60 * 60 * 1000,
-    },
-    {
-      id: "review-3",
-      creatorId: "creator-1",
-      customerName: "Ananya",
-      rating: 5,
-      review:
-        "Loved the final result. Everything looked beautifully handmade.",
-      createdAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
-    },
-    {
-      id: "review-4",
-      creatorId: "creator-1",
-      customerName: "Kiran",
-      rating: 5,
-      review:
-        "Amazing quality and attention to detail.",
-      createdAt: Date.now() - 12 * 24 * 60 * 60 * 1000,
-    },
-    {
-      id: "review-5",
-      creatorId: "creator-1",
-      customerName: "Meera",
-      rating: 3,
-      review:
-        "The product was good, although delivery took a little longer than expected.",
-      createdAt: Date.now() - 15 * 24 * 60 * 60 * 1000,
-    },
-  ],
-
-  "creator-2": [
-    {
-      id: "review-6",
-      creatorId: "creator-2",
-      customerName: "Arjun",
-      rating: 5,
-      review:
-        "The resin artwork turned out beautifully.",
-      createdAt: Date.now() - 3 * 24 * 60 * 60 * 1000,
-    },
-    {
-      id: "review-7",
-      creatorId: "creator-2",
-      customerName: "Sneha",
-      rating: 4,
-      review:
-        "Great design and good communication.",
-      createdAt: Date.now() - 9 * 24 * 60 * 60 * 1000,
-    },
-  ],
-
-  "creator-3": [
-    {
-      id: "review-8",
-      creatorId: "creator-3",
-      customerName: "Ravi",
-      rating: 5,
-      review:
-        "The handmade gift was lovely and carefully packaged.",
-      createdAt: Date.now() - 4 * 24 * 60 * 60 * 1000,
-    },
-  ],
-};
-
-// ======================================================
-// PROVIDER
-// ======================================================
-
 export function ReviewProvider({ children }) {
-  const [reviews, setReviews] = useState(() => {
+  const { user, isAuthenticated } = useAuth() || {};
+
+  const [reviews, setReviews] = useState({});
+  const [allReviews, setAllReviews] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  // Load reviews from real API
+  const loadReviews = useCallback(async () => {
+    setLoading(true);
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const data = await apiFetchReviews();
+      if (Array.isArray(data)) {
+        const normalized = data.map((r) => {
+          const cId = String(r.creator?.id || r.creator || "");
+          return {
+            id: String(r.id),
+            creatorId: cId,
+            creatorName: r.creator?.name || r.creator?.username || `Creator #${cId}`,
+            productId: r.product ? String(r.product) : null,
+            productTitle: r.product_title || "",
+            customerId: r.customer?.id || r.customer,
+            customerUsername: r.customer?.username,
+            customerName: r.customer?.name || r.customer?.username || "Verified Customer",
+            rating: Number(r.rating || 5),
+            review: r.comment,
+            orderNumber: r.order_number,
+            orderId: r.order,
+            createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+          };
+        });
+        setAllReviews(normalized);
 
-      if (!saved) {
-        return initialReviews;
+        const grouped = {};
+        normalized.forEach((item) => {
+          if (!item.creatorId) return;
+          if (!grouped[item.creatorId]) grouped[item.creatorId] = [];
+          grouped[item.creatorId].push(item);
+        });
+        setReviews(grouped);
       }
-
-      const parsed = JSON.parse(saved);
-
-      if (!parsed || typeof parsed !== "object") {
-        return initialReviews;
-      }
-
-      return parsed;
-    } catch (error) {
-      console.error(
-        "Could not load reviews:",
-        error
-      );
-
-      return initialReviews;
+    } catch (err) {
+      console.warn("apiFetchReviews failed:", err);
+    } finally {
+      setLoading(false);
     }
-  });
-
-  // ======================================================
-  // SAVE REVIEWS
-  // ======================================================
+  }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(reviews)
-      );
-    } catch (error) {
-      console.error(
-        "Could not save reviews:",
-        error
-      );
-    }
-  }, [reviews]);
-
-  // ======================================================
-  // GET REVIEWS FOR CREATOR
-  // ======================================================
+    loadReviews();
+  }, [loadReviews, isAuthenticated]);
 
   function getCreatorReviews(creatorId) {
-    return reviews[creatorId] || [];
+    if (!creatorId) return [];
+    return reviews[creatorId] || reviews[String(creatorId)] || [];
   }
 
-  // ======================================================
-  // ADD REVIEW
-  // ======================================================
+  function getProductReviews(productId, creatorUserId = null) {
+    if (!productId) return [];
+    const exact = allReviews.filter((r) => r.productId && String(r.productId) === String(productId));
+    if (exact.length > 0) return exact;
+    if (creatorUserId) {
+      return allReviews.filter((r) => String(r.creatorId) === String(creatorUserId) && !r.productId);
+    }
+    return [];
+  }
 
-  function addReview({
+  function getCustomerReviews(filterUser = user) {
+    const list = [];
+    Object.entries(reviews || {}).forEach(([creatorId, reviewArr]) => {
+      if (Array.isArray(reviewArr)) {
+        reviewArr.forEach((r) => {
+          if (
+            (filterUser?.id && (r.customerId === filterUser.id || r.customer?.id === filterUser.id)) ||
+            (filterUser?.username && (r.customerUsername === filterUser.username || r.customerName === filterUser.username)) ||
+            r.customerName === "You" ||
+            (filterUser?.name && r.customerName === filterUser.name)
+          ) {
+            list.push({ ...r, creatorId });
+          }
+        });
+      }
+    });
+    return list;
+  }
+
+  async function addReview({
     creatorId,
+    productId,
+    orderId,
     customerName = "You",
     rating,
     review,
   }) {
-    const trimmedReview = review.trim();
+    const trimmedReview = (review || "").trim();
+    if (!rating || !trimmedReview) return false;
 
-    if (!creatorId || !rating || !trimmedReview) {
-      return false;
-    }
+    const payload = {
+      rating: Number(rating),
+      comment: trimmedReview,
+    };
+    if (orderId) payload.order = orderId;
+    if (productId) payload.product = productId;
+    if (!orderId && !productId && creatorId) payload.creator_id = creatorId;
 
+    const apiRes = await apiCreateReview(payload);
+    const cId = String(creatorId || apiRes?.creator?.id || apiRes?.creator || "");
     const newReview = {
-      id: `review-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}`,
-      creatorId,
-      customerName,
-      rating,
-      review: trimmedReview,
+      id: String(apiRes.id),
+      creatorId: cId,
+      creatorName: apiRes?.creator?.name || apiRes?.creator?.username || `Creator #${cId}`,
+      productId: apiRes?.product ? String(apiRes.product) : productId ? String(productId) : null,
+      productTitle: apiRes?.product_title || "",
+      orderId: apiRes?.order || orderId,
+      orderNumber: apiRes?.order_number,
+      customerId: user?.id || apiRes?.customer?.id,
+      customerUsername: user?.username || apiRes?.customer?.username,
+      customerName: user?.name || user?.username || customerName,
+      rating: Number(apiRes?.rating || rating),
+      review: apiRes?.comment || trimmedReview,
       createdAt: Date.now(),
     };
 
-    setReviews((current) => ({
-      ...current,
-
-      [creatorId]: [
-        ...(current[creatorId] || []),
-        newReview,
-      ],
-    }));
+    setAllReviews((prev) => [newReview, ...prev]);
+    if (cId) {
+      setReviews((current) => ({
+        ...current,
+        [cId]: [newReview, ...(current[cId] || [])],
+      }));
+    }
 
     return true;
   }
 
-  // ======================================================
-  // DELETE REVIEW
-  // ======================================================
-
   function deleteReview(creatorId, reviewId) {
     setReviews((current) => ({
       ...current,
-
-      [creatorId]: (current[creatorId] || []).filter(
-        (review) => review.id !== reviewId
-      ),
+      [creatorId]: (current[creatorId] || []).filter((r) => r.id !== reviewId),
     }));
   }
 
-  // ======================================================
-  // RATING SUMMARY
-  // ======================================================
-
   function getRatingSummary(creatorId) {
-    const creatorReviews =
-      reviews[creatorId] || [];
-
-    const totalReviews =
-      creatorReviews.length;
+    const creatorReviews = reviews[creatorId] || reviews[String(creatorId)] || [];
+    const totalReviews = creatorReviews.length;
 
     if (totalReviews === 0) {
       return {
-        average: 0,
-        total: 0,
-        distribution: {
-          5: 0,
-          4: 0,
-          3: 0,
-          2: 0,
-          1: 0,
-        },
+        averageRating: 5.0,
+        totalReviews: 0,
+        distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
       };
     }
 
-    const totalRating =
-      creatorReviews.reduce(
-        (sum, review) =>
-          sum + Number(review.rating),
-        0
-      );
+    const ratingSum = creatorReviews.reduce((sum, r) => sum + r.rating, 0);
+    const averageRating = (ratingSum / totalReviews).toFixed(1);
 
-    const average =
-      totalRating / totalReviews;
-
-    const distribution = {
-      5: 0,
-      4: 0,
-      3: 0,
-      2: 0,
-      1: 0,
-    };
-
-    creatorReviews.forEach((review) => {
-      const rating = Number(review.rating);
-
-      if (distribution[rating] !== undefined) {
-        distribution[rating] += 1;
-      }
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    creatorReviews.forEach((r) => {
+      distribution[r.rating] = (distribution[r.rating] || 0) + 1;
     });
 
     return {
-      average: Number(average.toFixed(1)),
-      total: totalReviews,
+      averageRating: Number(averageRating),
+      totalReviews,
       distribution,
     };
   }
 
-  // ======================================================
-  // RESET REVIEWS
-  // ======================================================
+  const value = {
+    reviews,
+    allReviews,
+    loading,
+    refreshReviews: loadReviews,
 
-  function resetReviews() {
-    setReviews(
-      JSON.parse(JSON.stringify(initialReviews))
-    );
-  }
-
-  // ======================================================
-  // CONTEXT VALUE
-  // ======================================================
-
-  const value = useMemo(
-    () => ({
-      reviews,
-      getCreatorReviews,
-      addReview,
-      deleteReview,
-      getRatingSummary,
-      resetReviews,
-    }),
-    [reviews]
-  );
+    getCreatorReviews,
+    getProductReviews,
+    getCustomerReviews,
+    addReview,
+    deleteReview,
+    getRatingSummary,
+  };
 
   return (
     <ReviewContext.Provider value={value}>
@@ -297,18 +202,10 @@ export function ReviewProvider({ children }) {
   );
 }
 
-// ======================================================
-// CUSTOM HOOK
-// ======================================================
-
 export function useReviews() {
   const context = useContext(ReviewContext);
-
   if (!context) {
-    throw new Error(
-      "useReviews must be used inside ReviewProvider"
-    );
+    throw new Error("useReviews must be used inside a ReviewProvider");
   }
-
   return context;
 }

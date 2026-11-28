@@ -16,17 +16,23 @@ import {
   Truck,
 } from "lucide-react";
 
-import { creators as defaultCreators } from "../utils/mockData";
 import { useCrafts } from "../context/CraftsContext";
 import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
+import { useReviews } from "../context/ReviewContext";
+import { useOrders } from "../context/OrdersContext";
+import useAuth from "../hooks/useAuth";
 import { fetchProductById } from "../services/marketplaceService";
+import ReviewForm from "../components/Reviews/ReviewForm";
 
 export default function CraftDetails() {
   const { id } = useParams();
 
   const { crafts, creators } = useCrafts();
   const { addToCart } = useCart();
+  const { getProductReviews } = useReviews();
+  const { orders } = useOrders();
+  const { user, isAuthenticated } = useAuth();
 
   const {
     isLiked,
@@ -34,6 +40,7 @@ export default function CraftDetails() {
   } = useWishlist();
 
   const [quantity, setQuantity] = useState(1);
+  const [selectedImage, setSelectedImage] = useState("");
   const [notification, setNotification] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState("");
   const [directCraft, setDirectCraft] = useState(null);
@@ -52,22 +59,40 @@ export default function CraftDetails() {
   const craft =
     crafts.find((item) => String(item.id) === String(id)) || directCraft;
 
-  const allCreators = Array.isArray(creators) && creators.length > 0 ? creators : defaultCreators;
+  const allCreators = Array.isArray(creators) ? creators : [];
   const creator = craft
     ? allCreators.find(
         (item) =>
           String(item.id) === String(craft.creatorId) ||
           item.name === craft.creator
       ) || {
-        id: craft.creatorId || "c1",
+        id: craft.creatorId,
+        user_id: craft.creator_user_id,
         name: craft.creator || "Independent Creator",
         specialty: "Custom craftsmanship",
         location: craft.creator_location || "Local Workshop",
-        avatar: "https://i.pravatar.cc/150?img=32",
+        avatar: "",
         rating: craft.rating || 5,
         products: 1,
       }
     : null;
+
+  const creatorUserId = craft?.creator_user_id || creator?.user_id || null;
+  const productReviews = useMemo(
+    () => (craft ? getProductReviews(craft.id, creatorUserId) : []),
+    [craft, creatorUserId, getProductReviews]
+  );
+
+  const canReviewProduct = useMemo(() => {
+    if (!isAuthenticated || user?.role !== "customer" || !craft) return false;
+    return (orders || []).some(
+      (o) =>
+        (o.rawStatus || "").toLowerCase() === "delivered" &&
+        ((Array.isArray(o.items) &&
+          o.items.some((it) => String(it.product) === String(craft.id) || String(it.product_id) === String(craft.id))) ||
+          (creatorUserId && String(o.creatorId) === String(creatorUserId)))
+    );
+  }, [isAuthenticated, user, craft, orders, creatorUserId]);
 
   const relatedCrafts = useMemo(() => {
     if (!craft) {
@@ -89,6 +114,7 @@ export default function CraftDetails() {
 
   useEffect(() => {
     setQuantity(1);
+    setSelectedImage("");
   }, [id]);
 
   // ======================================================
@@ -208,29 +234,26 @@ export default function CraftDetails() {
   // ADD TO CART
   // ======================================================
 
-  function handleAddToCart() {
+  async function handleAddToCart() {
     if (stockAvailable <= 0) {
       return;
     }
 
-    if (
-      quantity >
-      stockAvailable
-    ) {
+    if (quantity > stockAvailable) {
       setQuantity(stockAvailable);
       return;
     }
 
-    addToCart(
-      craft,
-      quantity
-    );
-
-    setNotificationMessage(
-      "Added to your cart"
-    );
-
-    setNotification(true);
+    try {
+      await addToCart(craft, quantity);
+      setNotificationMessage("Added to your cart");
+      setNotification(true);
+    } catch (err) {
+      setNotificationMessage(
+        err?.response?.data?.error || "Could not add item to cart"
+      );
+      setNotification(true);
+    }
   }
 
   return (
@@ -294,7 +317,7 @@ export default function CraftDetails() {
             <div className="relative aspect-square rounded-[28px] overflow-hidden bg-white border border-border shadow-sm">
 
               <img
-                src={craft.image}
+                src={selectedImage || craft.image}
                 alt={craft.name}
                 className="w-full h-full object-cover"
               />
@@ -337,6 +360,27 @@ export default function CraftDetails() {
               </button>
 
             </div>
+
+            {Array.isArray(craft.images) && craft.images.length > 1 && (
+              <div className="flex items-center gap-3 mt-3 overflow-x-auto pb-1">
+                {craft.images.map((imgObj, idx) => {
+                  const url = imgObj.image_url || imgObj;
+                  const active = (selectedImage || craft.image) === url;
+                  return (
+                    <button
+                      key={`${url}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedImage(url)}
+                      className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
+                        active ? "border-amber-dark" : "border-border opacity-75 hover:opacity-100"
+                      }`}
+                    >
+                      <img src={url} alt={`${craft.name} ${idx + 1}`} className="w-full h-full object-cover" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <p className="text-xs text-ink-soft mt-3 text-center">
               Handmade with care by{" "}
@@ -434,22 +478,15 @@ export default function CraftDetails() {
 
             </div>
 
-            {/* DESCRIPTION */}
+              {/* DESCRIPTION */}
 
-            <div className="mt-7 pt-7 border-t border-border">
-
-              <h2 className="font-display text-2xl">
-                About this piece
-              </h2>
-
-              <p className="text-sm text-ink-soft leading-7 mt-3">
-                This handmade piece is carefully
-                crafted with attention to detail and
-                designed to bring warmth and character
-                to your space.
-              </p>
-
-            </div>
+              <div className="mt-7 pt-7 border-t border-border">
+                <h2 className="font-display text-2xl">About this piece</h2>
+                <p className="text-sm text-ink-soft leading-7 mt-3">
+                  {craft.description ||
+                    "This handmade piece is carefully crafted with attention to detail and designed to bring warmth and character to your space."}
+                </p>
+              </div>
 
             {/* MATERIAL */}
 
@@ -682,12 +719,20 @@ export default function CraftDetails() {
 
                 </div>
 
-                <Link
-                  to={`/creator/${creator.id}`}
-                  className="inline-flex items-center justify-center px-5 py-3 rounded-full border border-border text-sm font-medium hover:border-amber"
-                >
-                  View Creator Profile
-                </Link>
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to={`/chat?creator=${craft.creator_user_id || creator.user_id || creator.id}`}
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-full bg-ink text-cream text-sm font-medium hover:bg-amber-dark transition-colors"
+                  >
+                    Message Creator
+                  </Link>
+                  <Link
+                    to={`/creator/${creator.id}`}
+                    className="inline-flex items-center justify-center px-5 py-3 rounded-full border border-border text-sm font-medium hover:border-amber"
+                  >
+                    View Creator Profile
+                  </Link>
+                </div>
 
               </div>
 
@@ -695,6 +740,61 @@ export default function CraftDetails() {
 
           </section>
         )}
+
+        {/* ==================================================
+            PRODUCT REVIEWS
+        ================================================== */}
+
+        <section className="mt-16">
+          <div className="bg-white border border-border rounded-[28px] p-6 sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <p className="text-xs uppercase tracking-[0.18em] text-forest font-semibold">
+                  Customer feedback
+                </p>
+                <h2 className="font-display text-2xl sm:text-3xl mt-1">
+                  Reviews ({productReviews.length})
+                </h2>
+              </div>
+            </div>
+
+            {productReviews.length === 0 ? (
+              <p className="text-sm text-ink-soft bg-cream rounded-2xl p-6 text-center">
+                No reviews for this craft yet. Verified buyers can review after delivery.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {productReviews.map((rev) => (
+                  <div key={rev.id} className="py-4 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="font-semibold text-sm text-ink">{rev.customerName}</p>
+                      <div className="flex items-center gap-0.5 text-amber-dark">
+                        {[...Array(5)].map((_, idx) => (
+                          <Star
+                            key={idx}
+                            size={14}
+                            className={idx < rev.rating ? "fill-amber-dark text-amber-dark" : "text-border"}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-sm text-ink-soft mt-2 leading-relaxed">{rev.review}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canReviewProduct && creatorUserId && (
+              <div className="mt-8 pt-6 border-t border-border">
+                <ReviewForm
+                  creatorId={creatorUserId}
+                  productId={craft.id}
+                  creatorName={creator?.name}
+                />
+              </div>
+            )}
+          </div>
+        </section>
 
         {/* ==================================================
             RELATED CRAFTS
